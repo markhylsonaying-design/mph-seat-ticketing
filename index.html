@@ -2610,8 +2610,8 @@ let db={bookings:[],blocked:{},events:SAMPLE,wait:{}};
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.bookings)&&d.blocked)db={events:SAMPLE,wait:{},...d}}catch(e){}}
 function keep(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){if(!API_URL)dialog('This browser could not save the data. It will be lost when the page closes.')}}
 // ---- Shared database: paste your Supabase project URL and publishable key ----
-const API_URL='https://tdjuydbalwgrbtqansgn.supabase.co
-const API_KEY='sb_publishable_wGWUR9oqpGabA31j8sxXbg_wqoFhyTI  (never the secret key)
+const API_URL='https://tdjuydbalwgrbtqansgn.supabase.co';   // https://xxxx.supabase.co
+const API_KEY='sb_publishable_wGWUR9oqpGabA31j8sxXbg_wqoFhyTI';   // sb_publishable_...  (never the secret key)
 let seen={},seenCfg='',gen=0,busy=0,queue=Promise.resolve(true);
 const cfgOf=()=>JSON.stringify({blocked:db.blocked,events:db.events});
 const myCodes=()=>{try{return JSON.parse(localStorage.getItem('mph-mine'))||[]}catch(e){return []}};
