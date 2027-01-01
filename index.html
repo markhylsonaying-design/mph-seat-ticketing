@@ -475,6 +475,10 @@ main.split>.banner.notice{grid-column:1/-1;margin:0;min-width:0}
  table.res{table-layout:fixed;min-width:900px}table.res td{overflow-wrap:anywhere}
  main[data-view=admin],main[data-view=admin] *{animation:none!important;transition:none!important;transform:none!important}
 }
+#stafflive{margin:16px 0}#stafflive h3{margin-bottom:8px}
+#stafflive .table{max-height:420px;overflow:auto;margin:0}
+#stafflive table{font-size:15px}#stafflive td{padding:11px 8px;vertical-align:top}#stafflive td:first-child{white-space:nowrap}
+#stafflive i{display:inline-block;width:10px;height:10px;border-radius:50%;background:#35d07f;margin-right:8px}
 </style>
 <script>(function(){var o=document.getElementById('intro'),r=o.querySelector('.ir');for(var k=0;k<40;k++){var e=document.createElement('i');e.style.animationDelay=(4+Math.floor(k/10)*.14+Math.abs(k%10-4.5)*.04)+'s';if(k===14)e.className='me',e.style.animationDelay='4.2s,5.3s';r.appendChild(e)}o.onclick=function(){o.remove()};setTimeout(function(){o.remove()},6700)})()</script>
 <div class="note">Prototype for testing. Reservations are saved only in this browser and nothing is sent. Use made-up details.</div>
@@ -3039,6 +3043,7 @@ function render(){
   if(shown!==ui.fitted){ui.fitted=shown;if(shown)(isPhone()?comfy:fitArea)()}
   lastSel=new Set(ui.sel);if(ui.view!=='ticket')ui.fresh=false;
   showLed(); // move or hide the LED video together with the screen
+  setTimeout(showLive);
 }
 const shutFor=e=>!!ui.user&&ui.user.role==='visitor'&&!isOpen(e);
 const eventSelect=()=>`<select data-event aria-label="Gathering">${db.events.map(e=>`<option value="${esc(e.id)}" ${e.id===ui.event?'selected':''}${ui.view==='reserve'&&shutFor(e)?' disabled':''}>${esc(eventName(e.id))}${isOpen(e)?'':' (closed)'}</option>`).join('')}</select>`;
@@ -3803,11 +3808,20 @@ function showLive(){
   const now=$('#booking');if(now)now.textContent=roomUp?all.length:'–'; // only visitors are counted
   let h='';
   if(u&&u.role==='visitor'){const k=all.filter(x=>x.id!==myId&&x.event===ui.event).length;if(k)h=`<p class="mute">${t_('Others booking now: {k}',{k})}</p>`}
-  else if(u){
-    const rows=all.map(x=>`<li><i></i><b>${esc(x.name||'')}</b><span>${esc(x.status||'')} · ${esc(event(x.event).name)}</span></li>`).join('');
-    h=`<div class="live"><b>${roomUp?'Active now ('+all.length+')':'Live list is off: '+esc(roomWhy||'connecting…')}</b><ul>${rows}</ul></div>`;
-  }
   if(box.innerHTML!==h)box.innerHTML=h;
+  if(u&&u.role!=='visitor')staffLive(all);
+}
+// staff see the list inside the page: under the totals on Admin, below the controls elsewhere
+function staffLive(all){
+  let el=$('#stafflive');
+  if(!el){
+    el=document.createElement('section');el.id='stafflive';
+    const stats=ui.view==='admin'&&$('#main .stats');
+    if(stats)stats.after(el);else($('#main .colL')||$('#main')).append(el);
+  }
+  const rows=all.map(x=>`<tr><td><i></i><b>${esc(x.name||'')}</b></td><td>${esc(x.status||'')}</td><td>${esc(event(x.event).name)}</td></tr>`).join('');
+  const h=`<h3>${roomUp?'Active now ('+all.length+')':'Live list is off: '+esc(roomWhy||'connecting…')}</h3>${roomUp?`<div class="table"><table><tr><th>Name</th><th>What they are doing</th><th>Gathering</th></tr>${rows||'<tr><td colspan="3">No one is booking right now.</td></tr>'}</table></div>`:''}`;
+  if(el.dataset.h!==h){const y=el.querySelector('.table')?.scrollTop||0;el.innerHTML=h;el.dataset.h=h;const t=el.querySelector('.table');if(t)t.scrollTop=y}
 }
 setInterval(announce,1500);
 pull();setInterval(pull,10000);
