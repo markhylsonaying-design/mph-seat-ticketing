@@ -390,7 +390,7 @@ body:has(#welcome){--ink:#2c3e55;--mute:#44566c;--card:#fafafa;--line:#dfe6ee;ba
 body:has(#welcome) header{background:transparent;border:0;position:static}
 body:has(#welcome) header h1,#welcome .hero{display:none}
 body:has(#welcome) header{justify-content:flex-end}
-body:has(#welcome) #nav button{color:#fff}
+body:has(#welcome) #nav button{color:#0d3b7a;background:#fff;border:2px solid #0d5fd6}
 #welcome.card{background:none;border:0;box-shadow:none;padding:0 4px;max-width:450px;margin-inline:auto}
 #welcome h2{font-size:28px;margin-bottom:18px}
 #welcome input{background:#eef3f8;border-color:transparent;color:#1c2b40;min-height:52px}
@@ -3204,6 +3204,7 @@ function sideMap(t,b){
   [...m.children].filter(c=>!c.matches('.bar')).forEach(c=>left.append(c));
   if(!ui.area)left.insertAdjacentHTML('beforeend','<p class="mute">Choose an Area on the map to see its seats.</p>');
   else right.querySelector(`[data-hall="${ui.area}"]`)?.classList.add('current');
+  m.classList.toggle('solo',!!ui.area);
   m.prepend(left,right);
 }
 addEventListener('scroll',()=>showLed(),{passive:true});
@@ -3237,6 +3238,7 @@ function viewReserve(t,b){
       <button class="btn" data-zoom="-6" aria-label="Zoom out">−</button><button class="btn" data-zoom="6" aria-label="Zoom in">+</button><button class="btn" data-act="fit">${t_('Fit')}</button>
       <button class="btn ${ui.dragOn?'on':''}" data-act="drag">${t_('Drag select')}: ${ui.dragOn?'on':'off'}</button>${ui.admin?`<button class="btn ${ui.names?'on':''}" data-act="names">Initials: ${ui.names?'on':'off'}</button>`:''}</div>
       
+      <p class="swipe">⇆ ${ui.dragOn?(lang==='tl'?'Patayin ang Drag select para makapag-swipe':'Turn off Drag select to swipe for more seats'):(lang==='tl'?'Mag-swipe para makita ang iba pang upuan':'Swipe sideways to see more seats')}</p>
       <div class="scroll${ui.admin?' admin':''}${ui.dragOn?' drag':''}${ui.size<30?' small':''}${ui.size<16?' tiny':''}" data-area="${A.a}" style="--s:${ui.size}px"><div class="plan">${A.a===4?UPSTAIRS:A.a===7?STAIRS:''}<div class="grid">${A.rows.map((line,ri)=>{
         const miss=widest-line.length, al=ALIGN[A.a-1], left=al==='right'?miss:al==='center'?Math.floor(miss/2):0;
         return `<div class="line" style="--i:${ri}"><span class="rl">R${ri+1}</span>${'<span class="gap"></span>'.repeat(left)}${line.map(no=>{
@@ -3252,8 +3254,10 @@ function viewReserve(t,b){
     }
   }
   $('#main').innerHTML=h;
+  if(isPhone()&&!ui.area){const row=$('#find')?.closest('.row');if(row)$('#main').append(row)}
   sideMap(t,b);
   showNotice();
+  const sel=$('#main .days .day.on');if(isPhone()&&sel)sel.parentElement.scrollLeft=sel.offsetLeft-sel.parentElement.offsetLeft;
   if(pos&&pos[2]==ui.area){const s=$('.scroll');if(s){s.scrollLeft=pos[0];s.scrollTop=pos[1]}}
 }
 
@@ -3376,8 +3380,16 @@ function nameBox(seats){
   return `<section class="who" aria-labelledby="whoh"><h3 id="whoh">🎫 ${tl?'Sino ang uupo?':'Who will sit in each seat?'} <small>${tl?'kailangan':'required'}</small></h3>
    <p>${tl?'Isulat ang pangalan sa bawat upuan. Kung dadalo ka, isulat din ang sarili mong pangalan.':'Write a name for every seat. If you are attending, write your own name too.'}</p>
    <div class="names">${seats.map(no=>`<label><b>${tl?'Upuan':'Seat'} ${no}</b><input name="c${no}" required pattern=".*\\S.*" maxlength="80" autocomplete="off" placeholder="${tl?'Buong pangalan':'Full name'}"></label>`).join('')}</div>
+   ${n>2?`<details class="paste"><summary>📋 ${tl?'I-paste ang listahan ng pangalan':'Paste a list of names'}</summary><textarea rows="4" aria-label="${tl?'Isang pangalan bawat linya':'One name per line'}" placeholder="${tl?'Isang pangalan bawat linya':'One name per line'}"></textarea><button type="button" class="btn" data-fill>${tl?'Ilagay sa mga kahon':'Fill the boxes'}</button></details>`:''}
    <p class="count" data-left aria-live="polite">${tl?`${n} upuan pa ang walang pangalan`:`${n} seat${n>1?'s still need':' still needs'} a name`}</p></section>`;
 }
+document.addEventListener('click',e=>{
+  if(!e.target.closest('[data-fill]'))return;
+  const box=e.target.closest('.who'),list=box.querySelector('textarea').value.split('\n').map(v=>v.trim()).filter(Boolean);
+  box.querySelectorAll('.names input').forEach((i,k)=>{if(list[k]){i.value=list[k].slice(0,80);i.dispatchEvent(new Event('input',{bubbles:true}))}});
+  const extra=list.length-box.querySelectorAll('.names input').length;
+  if(extra>0)box.querySelector('[data-left]').textContent+=lang==='tl'?` (${extra} sobrang pangalan ang hindi nailagay)`:` (${extra} extra name${extra>1?'s were':' was'} not used)`;
+});
 const blankNames=f=>[...f.querySelectorAll('.who input')].filter(i=>!i.value.trim());
 document.addEventListener('input',e=>{
   const box=e.target.closest('.who');if(!box)return;
@@ -3386,6 +3398,21 @@ document.addEventListener('input',e=>{
   box.querySelector('[data-left]').textContent=!n?(tl?'✓ May pangalan na ang lahat':'✓ Every seat has a name'):tl?`${n} upuan pa ang walang pangalan`:`${n} seat${n>1?'s still need':' still needs'} a name`;
 });
 document.head.insertAdjacentHTML('beforeend',`<style>
+.swipe{display:none}
+.who .paste{margin-top:10px}.who .paste summary{cursor:pointer;font-weight:700;padding:8px 0}
+.who .paste textarea{width:100%;box-sizing:border-box;background:#fff;color:#101a33;border:2px solid #d99400;border-radius:10px;padding:8px;font:inherit;margin-bottom:8px}
+@media(min-width:1200px){main.split.solo{grid-template-columns:minmax(0,1fr)}main.split.solo>.colR{display:none}main.split.solo .colL .stage{display:block}}
+@media(max-width:699px){
+ .swipe{display:block;margin:4px 0 8px;text-align:center;font-weight:700;font-size:13px;color:#0d3b7a}
+ body:not(:has(#welcome)) header{padding:8px;gap:6px}
+ body:not(:has(#welcome)) header h1{font-size:16px}body:not(:has(#welcome)) header h1::before{width:26px;height:26px}
+ body:not(:has(#welcome)) header #nav{display:flex;flex-wrap:nowrap;gap:2px;padding:3px;width:100%;border-radius:16px}
+ body:not(:has(#welcome)) header #nav button{flex:1 1 0;min-width:0;min-height:46px;padding:4px 2px;font-size:11.5px;line-height:1.15;border-radius:12px;white-space:normal}
+ body:not(:has(#welcome)) header #nav button small{display:none}
+ #main .days{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;padding-bottom:4px;scroll-snap-type:x proximity}
+ #main .days .day{flex:0 0 auto;width:auto;min-width:200px;max-width:78%;min-height:0;margin:0;padding:6px 12px 6px 6px;scroll-snap-align:start}
+ #main .days .cal{width:46px;height:46px;flex:none}#main .days .cal b{font-size:17px}
+}
 .who{margin:14px 0;padding:14px;border:3px solid #f5a800;border-radius:16px;background:#fff6da;color:#101a33;text-align:left}
 .who h3{margin:0 0 4px;border:0;padding:0;font-size:18px;color:#101a33}
 .who h3 small{font-size:11px;font-weight:700;background:#101a33;color:#fff;border-radius:20px;padding:3px 9px;margin-left:4px;vertical-align:middle;white-space:nowrap}
@@ -3466,14 +3493,19 @@ function ticketCard(x){
   return `${steps(3)}${done}<div class="stub"><h2>${esc(eventName(x.event))}</h2><div class="body"><div class="qr">${qr}</div>
    <p class="code">${x.code}</p><p style="margin-top:8px"><b>${esc(x.name)}</b><br></p>${seatSummary(x.seats)}${x.seats.some(s=>x.names&&x.names[s])?`<details><summary>${t_('Names per seat')}</summary><div class="list">${x.seats.filter(s=>x.names&&x.names[s]).map(s=>s+' – '+esc(x.names[s])).join('<br>')}</div></details>`:''}</div><div class="cut"></div><div class="foot">
    <p class="mute" style="margin-bottom:10px">${t_('Status')}: ${x.status}${x.checkedIn?' · checked in':''}. ${t_('Save or download this ticket.')}</p>
+   ${x.status==='confirmed'?`<button class="btn main" data-link="${x.code}" style="width:100%;margin-bottom:6px">🔗 ${lang==='tl'?'Kopyahin ang download link':'Copy download link'}</button><p class="mute" style="margin-bottom:12px">${lang==='tl'?'Ipadala ang link sa mga kasama para makuha nila ang tiket.':'Send this link to your group so they can get their tickets.'}</p>`:''}
    ${x.status==='confirmed'?`<details ${x.seats.length>4?'':'open'}><summary>${t_('Find my seat')}</summary><div class="row list" style="margin:0 0 8px">${x.seats.map(no=>`<button class="btn" data-locate="${no}">${t_('Find seat {no}',{no})}</button>`).join('')}</div></details>`:''}
-   ${x.status==='confirmed'&&x.seats.length>1?`<details open><summary>Seat tickets (one QR each)</summary><div class="row list" style="margin:0 0 8px">${x.seats.map(no=>`<button class="btn" data-download="${seatCode(x,no)}">Seat ${no}</button>`).join('')}</div></details>`:''}
+   ${x.status==='confirmed'&&x.seats.length>1?`<details open><summary>Seat tickets (one QR each)</summary><div class="row list" style="margin:0 0 8px">${x.seats.map(no=>{const g=oneTime()&&hasGot(seatCode(x,no));return `<button class="btn" data-download="${seatCode(x,no)}"${g?' disabled':''}>${g?'✓ ':''}Seat ${no}</button>`}).join('')}</div></details>`:''}
    ${x.status==='confirmed'&&x.seats.length>1?`<p style="margin-bottom:10px;padding:9px 12px;border-radius:10px;background:#fff3cd;color:#5c4300;font-weight:700">Each ticket is assigned to one individual. Please make sure every person clearly receives their own ticket.</p>`:''}
-   ${x.status==='confirmed'?`<button class="btn" data-link="${x.code}" style="width:100%;margin-bottom:8px">Copy download link</button>`:''}
-   <div class="row" style="margin:0">${x.status==='confirmed'?`<button class="btn main" data-download="${x.code}">${t_('Download ticket')}</button>`:''}
+   <div class="row" style="margin:0">${x.status==='confirmed'?(oneTime()&&x.seats.every(n=>hasGot(seatCode(x,n)))?`<button class="btn" disabled>✓ ${lang==='tl'?'Na-download na':'Downloaded'}</button>`:`<button class="btn main" data-download="${x.code}">${t_('Download ticket')}</button>`):''}
    ${x.status==='confirmed'&&!anyIn(x)?`<button class="btn" data-cancel="${x.code}">${t_('Cancel reservation')}</button>`:''}</div>
    <button class="btn" data-view="reserve" style="width:100%;margin-top:10px">← ${t_('Back to reservation')}</button></div></div>`;
 }
+const gotList=()=>{try{return JSON.parse(localStorage.getItem('mph-got'))||[]}catch(e){return []}};
+let gotNow=[],dlBusy=false;
+const hasGot=id=>gotNow.includes(id)||gotList().includes(id);
+function markGot(id){gotNow.push(id);try{localStorage.setItem('mph-got',JSON.stringify([...new Set([...gotList(),id])]))}catch(e){}}
+const oneTime=()=>!ui.user||ui.user.role==='visitor'; // staff can always download again
 function download(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 // ---- One ticket and QR per seat: CODE-0090 ----
 const seatCode=(x,s)=>x.code+'-'+String(s).padStart(4,'0');
@@ -3531,7 +3563,12 @@ async function downloadSeat(x,s){
 async function downloadTicket(key){
   const [code,seat]=key.split('-');
   const x=db.bookings.find(b=>b.code===code);if(!x)return;
-  for(const n of seat?[+seat]:x.seats){await downloadSeat(x,n);await new Promise(r=>setTimeout(r,600))}
+  if(dlBusy)return;dlBusy=true;
+  try{for(const n of seat?[+seat]:x.seats){
+    if(oneTime()&&hasGot(seatCode(x,n)))continue;
+    await downloadSeat(x,n);if(oneTime())markGot(seatCode(x,n));await new Promise(r=>setTimeout(r,600))}
+  }finally{dlBusy=false}
+  if(oneTime()&&ui.view==='ticket')render();
 }
 function viewList(){
   $('#main').innerHTML=`<div class="row">${eventSelect()}<input id="search" placeholder="Search name, code or seat" value="${esc(ui.search)}"></div>
@@ -3684,7 +3721,7 @@ function fitArea(){
   const head=$('header'),top=getComputedStyle(head).position==='sticky'?head.offsetHeight:0;
   const wide=isWide(),key=sc.nextElementSibling?.offsetHeight||0;
   // on computers use exactly the height left under the controls, keeping space for the bottom bar
-  const room=Math.max(260,wide?innerHeight-(sc.getBoundingClientRect().top+scrollY)-key-92:innerHeight-top-100);
+  const room=Math.max(wide?430:260,wide?innerHeight-(sc.getBoundingClientRect().top+scrollY)-key-92:innerHeight-top-100);
   let lo=4,hi=48;
   while(lo<hi){const m=Math.ceil((lo+hi)/2);setSize(m);
     if(sc.scrollWidth<=sc.clientWidth+1&&sc.offsetHeight<=room)lo=m;else hi=m-1}
@@ -3748,8 +3785,9 @@ const isPhone=()=>innerWidth<700;
 // phones open an Area with finger-sized seats; "Fit" still shows the whole Area
 function comfy(){
   setSize(36);const sc=$('.scroll');if(!sc)return;
-  sc.scrollLeft=(sc.scrollWidth-sc.clientWidth)/2;sc.scrollTop=0;sc.scrollIntoView({block:'start'});
+  sc.scrollLeft=(sc.scrollWidth-sc.clientWidth)/2;sc.scrollTop=0;($('.swipe')||sc).scrollIntoView({block:'start'});
 }
+setInterval(()=>{const h=$('.swipe'),sc=$('.scroll');if(h&&sc)h.style.visibility=sc.scrollWidth>sc.clientWidth+4?'':'hidden'},400);
 const spread=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
 document.addEventListener('touchstart',e=>{if(e.touches.length===2&&e.target.closest('.scroll'))pinch={d:spread(e)||1,s:ui.size}},{passive:true});
 document.addEventListener('touchmove',e=>{if(pinch&&e.touches.length===2){e.preventDefault();setSize(pinch.s*spread(e)/pinch.d)}},{passive:false});
@@ -3920,10 +3958,7 @@ document.addEventListener('click',async e=>{
   catch(err){modal(`<div class="card"><h2>Download link</h2><p style="word-break:break-all;margin-bottom:10px">${esc(url)}</p><button class="btn main" data-act="close">Close</button></div>`)}
 });
 // the link opens a page of its own: tickets only, no sign-in
-const gotList=()=>{try{return JSON.parse(localStorage.getItem('mph-got'))||[]}catch(e){return []}};
-let gotNow=[],tkBooking=null,tkBusy=false;
-const hasGot=id=>gotNow.includes(id)||gotList().includes(id);
-function markGot(id){gotNow.push(id);try{localStorage.setItem('mph-got',JSON.stringify([...new Set([...gotList(),id])]))}catch(e){}}
+let tkBooking=null,tkBusy=false;
 document.head.insertAdjacentHTML('beforeend',`<style>
 body.tkmode>*:not(#tkpage):not(script):not(style){display:none!important}
 #tkpage{position:fixed;inset:0;overflow:auto;z-index:15;background:#eaf2fb;color:#101a33;text-align:left}
