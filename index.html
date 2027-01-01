@@ -3563,7 +3563,7 @@ async function emailTicket(code,to){
   if(!API_URL||!to)return;
   let ok=false;
   try{ok=(await fetch(API_URL+'/functions/v1/send-ticket',{method:'POST',headers:{apikey:API_KEY,'Content-Type':'application/json'},body:JSON.stringify({code})})).ok}catch(e){}
-  dialog(ok?t_('Your ticket was emailed to {to}. Check the spam folder too.',{to:esc(to)}):t_('The email was not sent. Please save your ticket.'));
+  if(ok)dialog(t_('Your ticket was emailed to {to}. Check the spam folder too.',{to:esc(to)}));
 }
 
 // ---- Admin: name the selected seats ----
@@ -4285,9 +4285,8 @@ const TOUR={
  seat:[['#main .scroll'],['Choose your seats','Tap each seat you need. A ✓ means it is yours.'],['Piliin ang mga upuan','I-tap ang bawat upuang kailangan mo. Sa iyo ang may ✓.']],
  next:[['[data-act=continue]'],['Seats selected','Tap Continue. You can still add or remove seats.'],['May napili ka na','I-tap ang Continue. Maaari ka pang magdagdag o magbawas.']],
  form:[['#form'],['Fill in your details','Complete the form and write a name for every seat, then tap Reserve seats.'],['Ilagay ang detalye','Punan ang form at ang pangalan sa bawat upuan, saka i-tap ang Magpareserba.']],
- link:[['#main [data-link]'],['Copy your download link','Tap the yellow button, then paste the link in Messenger or text and send it to your group.'],['Kopyahin ang download link',TL['Tap the yellow button, then paste the link in Messenger or text and send it to your group.']]],
- get:[['#main [data-download].main','#main [data-download]'],['Get your ticket','Tap Download ticket, then give each person their own ticket.'],['Kunin ang tiket','I-tap ang I-download ang tiket, saka ibigay sa bawat tao ang sariling tiket.']]};
-let tourOn=false,picked=false,linked=false,tourStep='';
+ get:[['#main .stub .foot'],['Get your tickets','Choose one: copy the download link and send it to your group, or tap Download ticket to save all the tickets.'],['Kunin ang mga tiket','Pumili ng isa: kopyahin ang download link at ipadala sa grupo, o i-tap ang I-download ang tiket para ma-save ang lahat ng tiket.']]};
+let tourOn=false,picked=false,tourStep='';
 try{tourOn=!localStorage.getItem('mph-guide')}catch(e){}
 function tourEnd(){tourOn=false;try{localStorage.setItem('mph-guide','1')}catch(e){}tourDraw()}
 // everything here floats above the page, so turning the guide on or off never moves the layout
@@ -4344,7 +4343,7 @@ function tourDraw(){
   if(tourOn&&visitor&&!$('#intro')&&!$('.modal.top')&&!location.hash.startsWith('#t=')){
     if($('#form'))step='form';
     else if(!$('#modal').innerHTML){
-      if(ui.view==='ticket')step=!linked&&$('#main [data-link]')?'link':'get';
+      if(ui.view==='ticket')step='get';
       else if(ui.view==='reserve')step=ui.sel.size?'next':ui.area?'seat':picked?'area':'pick';
     }
   }
@@ -4357,7 +4356,7 @@ function tourDraw(){
     const n=Object.keys(TOUR).indexOf(step),all=Object.keys(TOUR).length,[title,text]=TOUR[step][tl?2:1].map(v=>t_(v));
     const how=step!=='seat'?text:ui.dragOn?(tl?'I-tap ang upuan, o i-drag sa magkakatabi para marami ang mapili.':'Tap a seat, or drag across seats to pick several at once.'):(tl?'I-tap ang bawat upuan. Para sabay-sabay, buksan ang Drag select. Patayin ito para makapag-swipe ulit.':'Tap each seat. To pick several at once, turn on Drag select. Turn it off to swipe again.');
     tip.innerHTML=`<small>${tl?`Hakbang ${n+1} sa ${all}`:`Step ${n+1} of ${all}`}</small><div class="dots">${Object.keys(TOUR).map((k,i)=>`<i class="${i<=n?'on':''}"></i>`).join('')}</div><b>${title}</b><p>${how}</p>
-     <div class="act"><button type="button" data-tour="skip">${t_('Skip guide')}</button>${step==='seat'&&!ui.dragOn?`<button type="button" data-tour="drag">${tl?'Buksan ang Drag select':'Turn on Drag select'}</button>`:''}${step==='pick'?`<button type="button" data-tour="next">${t_('Next')}</button>`:step==='link'?`<button type="button" data-tour="linked">${t_('Next')}</button>`:''}</div>`;
+     <div class="act"><button type="button" data-tour="skip">${t_('Skip guide')}</button>${step==='seat'&&!ui.dragOn?`<button type="button" data-tour="drag">${tl?'Buksan ang Drag select':'Turn on Drag select'}</button>`:''}${step==='pick'?`<button type="button" data-tour="next">${t_('Next')}</button>`:''}</div>`;
     tip.classList.remove('in');void tip.offsetWidth;tip.classList.add('in');
   }
   ring.style.display=tip.style.display='block';
@@ -4402,8 +4401,7 @@ function handTargets(){
     case 'seat':{const free=all('#main .scroll .seat:not(.locked):not(.taken):not(.blocked)').filter(b=>!/reserved|Priority/.test(b.getAttribute('aria-label'))&&reach(b));return free.length?[free[free.length>>1]]:[]}
     case 'next':return all('[data-act=continue]');
     case 'form':return [$('#form input:invalid')||$('#form .btn.main')].filter(Boolean);
-    case 'link':return [$('#main [data-link]')];
-    case 'get':return [$('#main [data-download].main')||$('#main [data-download]')].filter(Boolean);
+    case 'get':return [$('#main [data-link]'),$('#main [data-download].main')||$('#main [data-download]')].filter(Boolean);
     default:return [];
   }
 }
@@ -4441,11 +4439,11 @@ function pointAt(){
 addEventListener('scroll',pointAt,true);
 setInterval(pointAt,200);
 document.addEventListener('click',e=>{
-  if(e.target.closest('#howto')){tourOn=true;picked=false;linked=false;tourStep='';ui.sel.clear();ui.area=0;ui.view='reserve';render()}
-  const t=e.target.closest('[data-tour]');if(t){if(t.dataset.tour==='skip')tourEnd();else if(t.dataset.tour==='drag'){ui.dragOn=true;tourStep='';render()}else if(t.dataset.tour==='linked')linked=true;else picked=true}
+  if(e.target.closest('#howto')){tourOn=true;picked=false;tourStep='';ui.sel.clear();ui.area=0;ui.view='reserve';render()}
+  const t=e.target.closest('[data-tour]');if(t){if(t.dataset.tour==='skip')tourEnd();else if(t.dataset.tour==='drag'){ui.dragOn=true;tourStep='';render()}else picked=true}
   if(e.target.closest('[data-act=drag]'))tourStep='';
   if(e.target.closest('.day'))picked=true;
-  if(tourOn&&e.target.closest('[data-download]'))tourEnd();
+  if(tourOn&&e.target.closest('[data-download],[data-link]'))tourEnd();
   setTimeout(tourDraw,50);
 });
 addEventListener('scroll',tourDraw,true);
