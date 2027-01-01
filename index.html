@@ -2948,7 +2948,7 @@ async function api(body){
 }
 function adopt(d){
   db={bookings:d.bookings,blocked:d.blocked,events:d.events||db.events,wait:d.wait};
-  seen=Object.fromEntries(db.bookings.map(b=>[b.code,JSON.stringify(b)]));seenCfg=cfgOf();keep();
+  seen=Object.fromEntries(db.bookings.map(b=>[b.code,JSON.stringify(b)]));seenCfg=cfgOf();keep();showLog();
 }
 function redraw(){const a=document.activeElement;if(!$('#modal').innerHTML&&!$('.modal.top')&&!drag&&ui.view!=='checkin'&&!(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)))render()}
 async function pull(){
@@ -3597,7 +3597,7 @@ function download(name,blob){const a=document.createElement('a');a.href=URL.crea
 // ---- One ticket and QR per seat: CODE-0090 ----
 const seatCode=(x,s)=>x.code+'-'+String(s).padStart(4,'0');
 const localIn=()=>{try{return JSON.parse(localStorage.getItem('mph-in'))||{}}catch(e){return {}}};
-const seatIn=(x,s)=>x.checkedIn||(x.entered&&x.entered[s])||localIn()[seatCode(x,s)];
+const seatIn=(x,s)=>(x.entered&&x.entered[s])||localIn()[seatCode(x,s)]||x.checkedIn;
 const anyIn=x=>x.seats.some(s=>seatIn(x,s));
 const inSeats=x=>x.seats.filter(s=>seatIn(x,s)); // admitted tickets, one per seat
 const inText=x=>{const k=inSeats(x).length;return !k?'':k===x.seats.length?'checked in':'checked in '+k+' of '+x.seats.length};
@@ -3675,12 +3675,19 @@ function viewTicket(){
 }
 
 // ---- Door check-in ----
+// one row per admitted ticket, newest first
+function checkinLog(){
+  const rows=active().flatMap(x=>inSeats(x).map(no=>({x,no,at:seatIn(x,no)}))).sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0));
+  return `<h3>Check-in records (${rows.length})</h3><div class="table"><table><tr><th>Name</th><th>Contact number</th><th>Seat</th><th>Checked in (date and time)</th><th>Code</th></tr>
+  ${rows.map(({x,no,at})=>`<tr><td>${esc(seatName(x,no))}${seatName(x,no)!==x.name?'<br><span class="mute">Booked by '+esc(x.name)+'</span>':''}</td><td>${esc(x.mobile||'–')}</td><td style="white-space:nowrap">${no}<br><span class="mute">Area ${SEATS[no].a}, row ${SEATS[no].r}</span></td><td style="min-width:11em">${esc(at)}</td><td>${x.code}</td></tr>`).join('')||'<tr><td colspan="5">No one has checked in yet.</td></tr>'}</table></div>`;
+}
+function showLog(){const el=$('#log');if(el)el.innerHTML=checkinLog()}
 function viewCheckin(){
   stopScan();
   $('#main').innerHTML=`<div class="card"><h2>Door check-in</h2><div class="row">${eventSelect()}</div>
    <form class="row" id="door"><input name="q" placeholder="Ticket code or seat number" required autocomplete="off"><button class="btn main">Check</button></form>
    <div class="row"><button class="btn" data-act="scan">Scan with camera</button><label class="btn">Scan from photo<input type="file" accept="image/*" capture="environment" data-photo hidden></label></div>
-   <div id="cam"></div><div id="res"></div></div>`;
+   <div id="cam"></div><div id="res"></div><div id="log">${checkinLog()}</div></div>`;
 }
 // booking confirmation plus where each booked seat is, for the door
 function spots(x){
@@ -3720,7 +3727,8 @@ async function admit(id){
   x.entered={...x.entered};list.forEach(n=>x.entered[n]=now);
   if(x.seats.every(n=>seatIn(x,n)))x.checkedIn=now;
   remember(true);
-  if(!await save()){Object.assign(x,before);remember(false);keep();const r=$('#res');if(r)r.innerHTML='<div class="result bad" role="alert">Not recorded. Do not count this admission yet. Check the ticket again.</div>';return} // save() redraws the page, so find #res again
+  const saving=save();showLog();
+  if(!await saving){Object.assign(x,before);remember(false);keep();showLog();const r=$('#res');if(r)r.innerHTML='<div class="result bad" role="alert">Not recorded. Do not count this admission yet. Check the ticket again.</div>';return} // save() redraws the page, so find #res again
   let warn='';
   if(API_URL)try{
     const y=(await api({})).bookings.find(b=>b.code===code);
@@ -3798,6 +3806,7 @@ function viewAdmin(){
    <h3>Areas</h3><div class="table"><table><tr><th>Area</th><th>Filled</th><th>Reserved</th><th>Checked in</th><th>Not yet in</th><th>Free</th></tr>
    ${AREAS.map(A=>{const size=A.last-A.first+1,has=no=>SEATS[no].a===A.a,r=all.filter(has).length,i=inside.filter(has).length,bl=[...blocked].filter(has).length;
      return `<tr><td>Area ${A.a}</td><td><span class="meter"><i style="width:${r/size*100}%"></i></span></td><td>${r}</td><td>${i}</td><td>${r-i}</td><td>${size-r-bl}</td></tr>`}).join('')}</table></div>
+   <div id="log">${checkinLog()}</div>
    <h3>Reservations</h3><input id="search" placeholder="Search name, code or seat" value="${esc(ui.search)}" style="margin-bottom:8px">
    <div class="table"><table class="res"><colgroup><col style="width:11%"><col style="width:20%"><col><col style="width:11%"><col style="width:340px"></colgroup><tr><th>Code</th><th>Name</th><th>Seats</th><th>Status</th><th></th></tr>
    ${list.map(x=>`<tr data-find="${esc([x.code,x.name,...Object.values(x.names||{}),...x.seats].join(' ').toLowerCase())}"><td>${x.code}</td><td>${esc(x.name)}<br><span class="mute">${esc(x.mobile)}</span></td><td>${x.seats.join(', ')}</td><td>${x.status==='confirmed'&&inText(x)||x.status}</td>
