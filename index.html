@@ -3568,7 +3568,7 @@ function info(code,no){
   modal(`<div class="card"><h2>${esc(no?seatName(x,no):x.name)}</h2>
    <p class="mute">${no?`Seat ${no} · `:''}Booked under ${esc(x.name)}${x.byAdmin?' (by admin)':''}</p>
    <p style="margin:10px 0">${x.seats.map(s=>label(s)+(x.names&&x.names[s]?' – '+esc(x.names[s]):'')).join('<br>')}</p>
-   <p class="mute" style="margin-bottom:12px">Code ${x.code}${x.mobile?' · '+esc(x.mobile):''}${x.note?'<br>Note: '+esc(x.note):''}${x.checkedIn?'<br>Checked in '+esc(x.checkedIn):''}</p>
+   <p class="mute" style="margin-bottom:12px">Code ${x.code}${x.mobile?' · '+esc(x.mobile):''}${x.note?'<br>Note: '+esc(x.note):''}${x.checkedIn?'<br>Checked in '+esc(x.checkedIn):inText(x)?'<br>'+inText(x)[0].toUpperCase()+inText(x).slice(1):''}</p>
    <div class="row" style="margin:0"><button class="btn main" data-act="close">Close</button><button class="btn" data-cancel="${x.code}">Cancel booking</button></div></div>`);
 }
 
@@ -3579,7 +3579,7 @@ function ticketCard(x){
   const done=ui.fresh?`<svg class="check" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30"/><path d="M19 33l9 9 18-19"/></svg><p style="text-align:center;font-weight:800;margin-bottom:14px">${t_('Reservation saved')}</p>`:'';
   return `${steps(3)}${done}<div class="stub"><h2>${esc(eventName(x.event))}</h2><div class="body"><div class="qr">${qr}</div>
    <p class="code">${x.code}</p><p style="margin-top:8px"><b>${esc(x.name)}</b><br></p>${seatSummary(x.seats)}${x.seats.some(s=>x.names&&x.names[s])?`<details><summary>${t_('Names per seat')}</summary><div class="list">${x.seats.filter(s=>x.names&&x.names[s]).map(s=>s+' – '+esc(x.names[s])).join('<br>')}</div></details>`:''}</div><div class="cut"></div><div class="foot">
-   <p class="mute" style="margin-bottom:10px">${t_('Status')}: ${x.status}${x.checkedIn?' · checked in':''}. ${t_('Save or download this ticket.')}</p>
+   <p class="mute" style="margin-bottom:10px">${t_('Status')}: ${x.status}${inText(x)?' · '+inText(x):''}. ${t_('Save or download this ticket.')}</p>
    ${x.status==='confirmed'?`<button class="btn copylink" data-link="${x.code}">🔗 ${t_('Copy download link')}</button><p class="copynote">⚠️ ${t_('Important: paste this link in Messenger or text and send it to your group. Anyone who has the link can open the tickets, so share it only with them.')}</p>`:''}
    ${x.status==='confirmed'?`<details ${x.seats.length>4?'':'open'}><summary>${t_('Find my seat')}</summary><div class="row list" style="margin:0 0 8px">${x.seats.map(no=>`<button class="btn" data-locate="${no}">${t_('Find seat {no}',{no})}</button>`).join('')}</div></details>`:''}
    ${x.status==='confirmed'&&x.seats.length>1?`<details open><summary>Seat tickets (one QR each)</summary><div class="row list" style="margin:0 0 8px">${x.seats.map(no=>{const g=oneTime()&&hasGot(seatCode(x,no));return `<button class="btn" data-download="${seatCode(x,no)}"${g?' disabled':''}>${g?'✓ ':''}Seat ${no}</button>`}).join('')}</div></details>`:''}
@@ -3599,6 +3599,8 @@ const seatCode=(x,s)=>x.code+'-'+String(s).padStart(4,'0');
 const localIn=()=>{try{return JSON.parse(localStorage.getItem('mph-in'))||{}}catch(e){return {}}};
 const seatIn=(x,s)=>x.checkedIn||(x.entered&&x.entered[s])||localIn()[seatCode(x,s)];
 const anyIn=x=>x.seats.some(s=>seatIn(x,s));
+const inSeats=x=>x.seats.filter(s=>seatIn(x,s)); // admitted tickets, one per seat
+const inText=x=>{const k=inSeats(x).length;return !k?'':k===x.seats.length?'checked in':'checked in '+k+' of '+x.seats.length};
 // ---- Ticket designs: 1 (header band) and 2 (diagonal), chosen per gathering ----
 const DESIGNS={'1-purple':'1 Purple','1-yellow':'1 Yellow','1-blue':'1 Blue','2-purple':'2 Purple','2-yellow':'2 Yellow','2-blue':'2 Blue'};
 const designOf=e=>DESIGNS[e.design]?e.design:'1-blue';
@@ -3706,6 +3708,26 @@ function check(q){
   res.innerHTML=`<div class="result ok">VALID${note}<br>${esc(x.name)}<br>${seats}</div><button class="btn main" data-admit="${seat?seatCode(x,seat):x.code}" style="width:100%;margin-top:10px">Admit</button>`+spots(x);
   show();
 }
+async function admit(id){
+  const res=$('#res'),mark=document.createElement('div');mark.className='result';mark.textContent='Recording…';res.replaceChildren(mark);
+  const show=html=>{if(mark.isConnected)res.innerHTML=html}; // leave a newer search on screen alone
+  load();await pull(); // another door may have admitted this ticket already
+  const [code,seat]=id.split('-'),x=db.bookings.find(b=>b.code===code);
+  const list=x&&x.status==='confirmed'?(seat?[+seat]:x.seats).filter(n=>x.seats.includes(n)&&!seatIn(x,n)):[];
+  if(!list.length)return show('<div class="result bad">Not admitted. Check the ticket again.</div>');
+  const now=new Date().toLocaleString(),before={entered:x.entered,checkedIn:x.checkedIn},keys=list.map(n=>seatCode(x,n));
+  const remember=on=>{const mem=localIn();keys.forEach(k=>on?mem[k]=now:delete mem[k]);try{localStorage.setItem('mph-in',JSON.stringify(mem))}catch(e){}};
+  x.entered={...x.entered};list.forEach(n=>x.entered[n]=now);
+  if(x.seats.every(n=>seatIn(x,n)))x.checkedIn=now;
+  remember(true);
+  if(!await save()){Object.assign(x,before);remember(false);keep();const r=$('#res');if(r)r.innerHTML='<div class="result bad" role="alert">Not recorded. Do not count this admission yet. Check the ticket again.</div>';return} // save() redraws the page, so find #res again
+  let warn='';
+  if(API_URL)try{
+    const y=(await api({})).bookings.find(b=>b.code===code);
+    if(!y||!list.every(n=>y.checkedIn||y.entered?.[n]))warn='The database did not keep this check-in, so Admin on other devices will not count it. Tell the administrator: the "handle" function needs to store check-ins.';
+  }catch(e){warn='Could not confirm that the database kept this check-in. Look at Admin before closing this page.'}
+  show((warn?'<div class="result bad" role="alert">Admitted '+list.length+' on this device only.<br>'+warn+'</div>':'<div class="result ok">Admitted '+list.length+' · recorded</div>')+spots(x));
+}
 const canvas=document.createElement('canvas');
 function readQR(src,w,h){
   const k=Math.min(1,1000/Math.max(w,h));canvas.width=w*k;canvas.height=h*k;
@@ -3768,7 +3790,7 @@ setInterval(()=>{
 function viewAdmin(){
   if(!ui.authed) return viewLogin();
   const gone=hidden(),list=db.bookings.filter(b=>b.event===ui.event&&(b.status==='confirmed'||!gone.has('b:'+b.code))),wait=(db.wait[ui.event]||[]).map((w,i)=>[w,i]).filter(([w])=>!gone.has(waitKey(w)));
-  const act=active(),all=act.flatMap(x=>x.seats),inside=act.filter(x=>x.checkedIn).flatMap(x=>x.seats),blocked=blockedSet();
+  const act=active(),all=act.flatMap(x=>x.seats),inside=act.flatMap(inSeats),blocked=blockedSet();
   $('#main').innerHTML=`<div class="row">${eventSelect()}<button class="btn ${ui.admin?'on':''}" data-act="admin">Admin mode: ${ui.admin?'on':'off'}</button>
    <button class="btn" data-act="csv">Export CSV</button><button class="btn" data-act="noshow">Release no-shows</button><button class="btn" data-act="logout">Log out</button></div>
    <p class="mute" style="margin-bottom:12px">Admin mode lets you drag-select seats, reserve them under a name, and lock seats. The password only hides this screen on this prototype: the live website will need a server login.</p>
@@ -3778,7 +3800,7 @@ function viewAdmin(){
      return `<tr><td>Area ${A.a}</td><td><span class="meter"><i style="width:${r/size*100}%"></i></span></td><td>${r}</td><td>${i}</td><td>${r-i}</td><td>${size-r-bl}</td></tr>`}).join('')}</table></div>
    <h3>Reservations</h3><input id="search" placeholder="Search name, code or seat" value="${esc(ui.search)}" style="margin-bottom:8px">
    <div class="table"><table class="res"><colgroup><col style="width:11%"><col style="width:20%"><col><col style="width:11%"><col style="width:340px"></colgroup><tr><th>Code</th><th>Name</th><th>Seats</th><th>Status</th><th></th></tr>
-   ${list.map(x=>`<tr data-find="${esc([x.code,x.name,...Object.values(x.names||{}),...x.seats].join(' ').toLowerCase())}"><td>${x.code}</td><td>${esc(x.name)}<br><span class="mute">${esc(x.mobile)}</span></td><td>${x.seats.join(', ')}</td><td>${x.checkedIn?'checked in':x.status}</td>
+   ${list.map(x=>`<tr data-find="${esc([x.code,x.name,...Object.values(x.names||{}),...x.seats].join(' ').toLowerCase())}"><td>${x.code}</td><td>${esc(x.name)}<br><span class="mute">${esc(x.mobile)}</span></td><td>${x.seats.join(', ')}</td><td>${x.status==='confirmed'&&inText(x)||x.status}</td>
    <td>${x.status==='confirmed'?`<button class="btn" data-info="${x.code}">View</button> <button class="btn" data-cancel="${x.code}">Cancel</button> <button class="btn" data-move="${x.code}">Change seats</button>`:xBtn(`data-hide="${x.code}"`,'Remove from list')}</td></tr>`).join('')||'<tr><td colspan="5">No reservations yet.</td></tr>'}</table></div>
    <h3>Waitlist</h3><div class="table"><table><tr><th>Name</th><th>Mobile</th><th>Seats</th><th></th></tr>
    ${wait.map(([w,i])=>`<tr><td>${esc(w.name)}</td><td>${esc(w.mobile)}</td><td>${w.count}</td><td>${xBtn(`data-unwait="${i}"`,'Remove from waitlist')}</td></tr>`).join('')||'<tr><td colspan="4">No one waiting.</td></tr>'}</table></div>
@@ -3807,7 +3829,7 @@ function filterRows(){const q=ui.search.trim().toLowerCase();document.querySelec
 function exportCSV(){
   const cell=v=>{v=String(v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
   const rows=[['code','gathering','booked_by','seat_holder','mobile','email','seat','area','row','reserved_for','status','checked_in','note']];
-  db.bookings.filter(b=>b.event===ui.event).forEach(x=>x.seats.forEach(no=>{const s=SEATS[no];rows.push([x.code,eventName(x.event),x.name,seatName(x,no),x.mobile,x.email,no,s.a,s.r,s.tag,x.status,x.checkedIn||'',x.note||''])}));
+  db.bookings.filter(b=>b.event===ui.event).forEach(x=>x.seats.forEach(no=>{const s=SEATS[no];rows.push([x.code,eventName(x.event),x.name,seatName(x,no),x.mobile,x.email,no,s.a,s.r,s.tag,x.status,seatIn(x,no)||'',x.note||''])}));
   download('reservations.csv',new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\n')],{type:'text/csv'}));
 }
 
@@ -3916,12 +3938,7 @@ document.addEventListener('click',async e=>{
   if(d.locate){const x=db.bookings.find(b=>b.code===ui.last);if(x)ui.event=x.event;ui.sel.clear();ui.found=+d.locate;ui.area=SEATS[ui.found].a;ui.view='reserve';render();showFound();return}
   if(d.download){downloadTicket(d.download);return}
   if(d.cancel){if(await dialog(t_('Cancel this reservation and free the seats?'),true)){load();const x=db.bookings.find(b=>b.code===d.cancel);if(x){x.status='cancelled';save()}closeModal();render()}return}
-  if(d.admit){load();const [code,seat]=d.admit.split('-'),x=db.bookings.find(b=>b.code===code);
-    const list=x&&x.status==='confirmed'?(seat?[+seat]:x.seats).filter(n=>x.seats.includes(n)&&!seatIn(x,n)):[];
-    if(list.length){const now=new Date().toLocaleString(),mem=localIn();x.entered={...x.entered};list.forEach(n=>{x.entered[n]=mem[seatCode(x,n)]=now});
-      try{localStorage.setItem('mph-in',JSON.stringify(mem))}catch(e){}
-      if(x.seats.every(n=>seatIn(x,n)))x.checkedIn=now;save()}
-    $('#res').innerHTML=list.length?'<div class="result ok">Admitted '+list.length+'</div>'+spots(x):'<div class="result bad">Not admitted. Check the ticket again.</div>';return}
+  if(d.admit){await admit(d.admit);return}
   if(d.unwait!==undefined){const w=(db.wait[ui.event]||[])[+d.unwait];if(w&&await dialog('Remove this person from the waitlist?',true)){hide(waitKey(w));render()}return}
   if(d.hide){if(await dialog('Remove this entry from the list?',true)){hide('b:'+d.hide);render()}return}
   if(d.open){load();const v=db.events.find(x=>x.id===d.open);v.open=!v.open;save();render();return}
