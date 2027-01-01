@@ -467,6 +467,9 @@ body:has(.tk){padding-bottom:0}
  .tk .stub .foot{border-left:3px dashed #b9c3da;margin:14px 0;padding:4px 18px;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
  .tk .stub .qr{max-width:170px}
 }
+.banner.notice{justify-content:center;text-align:center;overflow-wrap:anywhere}
+main.split>.banner.notice{grid-column:1/-1;margin:0;min-width:0}
+.day:disabled,.day:disabled:hover{opacity:.4;filter:grayscale(1);cursor:not-allowed;transform:none;box-shadow:none}
 </style>
 <script>(function(){var o=document.getElementById('intro'),r=o.querySelector('.ir');for(var k=0;k<40;k++){var e=document.createElement('i');e.style.animationDelay=(4+Math.floor(k/10)*.14+Math.abs(k%10-4.5)*.04)+'s';if(k===14)e.className='me',e.style.animationDelay='4.2s,5.3s';r.appendChild(e)}o.onclick=function(){o.remove()};setTimeout(function(){o.remove()},6700)})()</script>
 <div class="note">Prototype for testing. Reservations are saved only in this browser and nothing is sent. Use made-up details.</div>
@@ -2851,7 +2854,7 @@ const TL={
 'All Areas':'Lahat ng Area','Fit':'Isakto',
 'General':'Pangkalahatan','Your seats':'Napili mo','Taken':'May nakakuha na',
 'None yet':'Wala pa','Clear':'Burahin','Continue':'Ituloy',
-'Confirm reservation':'Kumpirmahin ang reserbasyon','Back to reservation':'Bumalik sa pagreserba','seats':'upuan','Add companion names (optional)':'Magdagdag ng pangalan ng kasama (opsiyonal)','Names per seat':'Pangalan sa bawat upuan','Find my seat':'Hanapin ang upuan ko','Time left':'Natitirang oras',
+'Confirm reservation':'Kumpirmahin ang reserbasyon','Not saved. The database could not be reached. Check the internet connection and try again.':'Hindi nai-save. Hindi maabot ang database. Tingnan ang internet at subukan muli.','Not saved. The database refused it: {why}':'Hindi nai-save. Tinanggihan ng database: {why}','Back to reservation':'Bumalik sa pagreserba','seats':'upuan','Add companion names (optional)':'Magdagdag ng pangalan ng kasama (opsiyonal)','Names per seat':'Pangalan sa bawat upuan','Find my seat':'Hanapin ang upuan ko','Time left':'Natitirang oras',
 'Full name':'Buong pangalan','Mobile number':'Numero ng mobile','Email (optional)':'Email (opsyonal)',
 'Companion name for seat {no} (optional)':'Pangalan ng kasama sa upuan {no} (opsyonal)',
 'I agree that these details are used for this reservation.':'Pumapayag akong gamitin ang mga detalyeng ito para sa reserbasyon.',
@@ -2896,7 +2899,7 @@ async function api(body){
   const u=ui.user||{};
   const r=await fetch(API_URL+'/rest/v1/rpc/handle',{method:'POST',headers:{apikey:API_KEY,'Content-Type':'application/json'},
     body:JSON.stringify({q:{role:u.pw?u.role:'',pw:u.pw,codes:[...myCodes(),ui.last],...body}})});
-  if(!r.ok)throw new Error('server');
+  if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(r.status+' '+(j.message||j.error||'no details'))}
   const d=await r.json();if(d.error)throw new Error(d.error);return d;
 }
 function adopt(d){
@@ -2917,7 +2920,7 @@ function save(extra={}){
   changes.forEach(b=>seen[b.code]=JSON.stringify(b));seenCfg=cfgOf();gen++;busy++;
   return queue=queue.then(async()=>{
     try{const d=await api({changes,cfg,...extra});if(busy===1)adopt(d);busy--;redraw();return true}
-    catch(e){busy--;db.bookings=db.bookings.filter(b=>!added.includes(b));keep();await pull();render();dialog(e.message==='taken'?t_('A seat was just taken. Please choose again.'):'Not saved. Check the internet connection and try again.');return false}
+    catch(e){busy--;db.bookings=db.bookings.filter(b=>!added.includes(b));keep();await pull();render();console.error('Save failed:',e);dialog(e.message==='taken'?t_('A seat was just taken. Please choose again.'):e instanceof TypeError?t_('Not saved. The database could not be reached. Check the internet connection and try again.'):t_('Not saved. The database refused it: {why}',{why:esc(e.message)}));return false}
   });
 }
 load();
@@ -3018,6 +3021,8 @@ function render(){
     .filter(([v])=>ui.user&&ROLES[ui.user.role].includes(v)).map(([v,x])=>`<button class="${ui.view===v?'on':''}${v==='admin'&&ui.admin?' armed':''}" data-view="${v}">${x}${v==='admin'&&ui.admin?'<small>mode on</small>':''}</button>`).join('')+`<button data-act="lang" aria-label="Change language">${lang==='en'?'Tagalog':'English'}</button>`+(ui.user?`<button data-act="out" title="${esc(ui.user.email)}"><span>${t_('Sign out')}</span><small>${ui.user.role==='visitor'?esc(ui.user.name):ui.user.role==='admin'?'Admin':'Help desk'}</small></button>`:'');
   if(!ui.user){viewWelcome();$('#main').insertAdjacentHTML('beforeend',CHAPEL);$('#bar').innerHTML='';lastScreen='';return}
   if(!ROLES[ui.user.role].includes(ui.view))ui.view='reserve';
+  // visitors stay out of closed gatherings (except to locate a seat they already booked)
+  if(ui.view==='reserve'&&!ui.found&&shutFor(event())){const next=db.events.find(e=>isOpen(e));ui.sel.clear();ui.area=0;if(next)ui.event=next.id}
   const t=takenSet(),b=blockedSet(),open=event().open;
   [...ui.sel].forEach(no=>{ if(t.has(no)||(!ui.admin&&(!open||b.has(no)||!PUBLIC(SEATS[no].tag)))) ui.sel.delete(no) });
   const screen=[ui.view,ui.view==='reserve'?ui.area:'',lang].join(),main=$('#main');
@@ -3029,16 +3034,17 @@ function render(){
   lastSel=new Set(ui.sel);if(ui.view!=='ticket')ui.fresh=false;
   showLed(); // move or hide the LED video together with the screen
 }
-const eventSelect=()=>`<select data-event aria-label="Gathering">${db.events.map(e=>`<option value="${esc(e.id)}" ${e.id===ui.event?'selected':''}>${esc(eventName(e.id))}${e.open?'':' (closed)'}</option>`).join('')}</select>`;
+const shutFor=e=>!!ui.user&&ui.user.role==='visitor'&&!isOpen(e);
+const eventSelect=()=>`<select data-event aria-label="Gathering">${db.events.map(e=>`<option value="${esc(e.id)}" ${e.id===ui.event?'selected':''}${ui.view==='reserve'&&shutFor(e)?' disabled':''}>${esc(eventName(e.id))}${isOpen(e)?'':' (closed)'}</option>`).join('')}</select>`;
 const steps=k=>`<ol class="steps">${['Area','Seats','Details','Ticket'].map((s,i)=>`<li class="${i===k?'on':i<k?'done':''}">${i+1}. ${t_(s)}</li>`).join('')}</ol>`;
 const general=A=>A.rows.flat().filter(no=>SEATS[no].tag==='');
 
 function dayCards(){
   return `<div class="days" role="group" aria-label="${t_('Choose a date')}">${db.events.map(e=>{
     const d=e.date?new Date(e.date):null,loc=lang==='tl'?'fil-PH':'en-PH';
-    return `<button class="day ${e.id===ui.event?'on':''}${e.open?'':' shut'}" data-pick="${esc(e.id)}" aria-pressed="${e.id===ui.event}">
+    return `<button class="day ${e.id===ui.event&&!shutFor(e)?'on':''}${isOpen(e)?'':' shut'}" data-pick="${esc(e.id)}" aria-pressed="${e.id===ui.event&&!shutFor(e)}"${shutFor(e)?' disabled':''}>
      <span class="cal"><small>${d?d.toLocaleDateString(loc,{month:'short'}):'Date'}</small><b>${d?d.getDate():'TBA'}</b></span>
-     <span><span class="t">${esc(e.name)}</span><span class="d">${!e.open?t_('Closed'):d?d.toLocaleDateString(loc,{weekday:'short'})+', '+d.toLocaleTimeString(loc,{hour:'numeric',minute:'2-digit'}):t_('Date to be announced')}</span></span></button>`}).join('')}</div>`;
+     <span><span class="t">${esc(e.name)}</span><span class="d">${!isOpen(e)?t_('Closed'):d?d.toLocaleDateString(loc,{weekday:'short'})+', '+d.toLocaleTimeString(loc,{hour:'numeric',minute:'2-digit'}):t_('Date to be announced')}</span></span></button>`}).join('')}</div>`;
 }
 // ---- The hall, drawn from the back looking toward the stage (same left/right as the seat map) ----
 function hallSVG(t,b,fixed){
@@ -3049,7 +3055,7 @@ function hallSVG(t,b,fixed){
   const P=(u,v,l=lift(v))=>[cx+(u*2-1)*half(v), Y(v)-l];                 // u: left→right, v: far→near
   const pts=a=>a.map(p=>p.map(n=>n.toFixed(1)).join(',')).join(' ');
   const quad=(u0,u1,v0,v1,l=lift((v0+v1)/2))=>pts([P(u0,v0,l),P(u1,v0,l),P(u1,v1,l),P(u0,v1,l)]);
-  const COLS=[[.01,.285],[.37,.63],[.715,.99]], BANDS=[[.017,.255],[.318,.58],[.71,.985]];
+  const COLS=[[.01,.285],[.37,.63],[.715,.99]], BANDS=[[.017,.228],[.318,.58],[.71,.985]];
   let s=`<svg class="hallsvg" viewBox="0 0 ${W} ${H}" role="group" aria-label="${t_('Choose an Area')}">
   <defs><linearGradient id="chair" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f9bf0"/><stop offset=".28" stop-color="#2f4478"/><stop offset="1" stop-color="#1b2442"/></linearGradient>
   <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a6a48"/><stop offset="1" stop-color="#c49a6c"/></linearGradient>
@@ -3096,42 +3102,44 @@ function hallSVG(t,b,fixed){
   for(let k=0;k<9;k++){const y=k*(wt-.04)/9, half_=.036-k*.0028;
     s+=`<path d="M${(.5-half_)*W} ${y*H} Q${cx} ${(y+.02)*H} ${(.5+half_)*W} ${y*H}" fill="none" stroke="#9a7fd1" stroke-width="${W*.005}"/>`}
   // floor, stair aisles and step lights
-  s+=`<polygon points="${quad(0,1,0,1,0)}" fill="#6f695f"/><polygon points="${quad(0,1,.88,1,0)}" fill="#837d72"/>`;
+  s+=`<polygon points="${quad(0,1,0,1,0)}" fill="#616368"/><polygon points="${quad(0,1,.88,1,0)}" fill="#6b6d72"/>`;
   const AISLES=[[.285,.37],[.63,.715]];
   // Patron: flat floor, plain aisles
-  AISLES.forEach(([u0,u1])=>s+=`<polygon points="${quad(u0,u1,0,.31)}" fill="#86807a"/>`);
+  AISLES.forEach(([u0,u1])=>s+=`<polygon points="${quad(u0,u1,0,.31)}" fill="#707278"/>`);
+  // the walkway between Areas 1–3 and 4–6
+  s+=`<polygon points="${quad(0,1,.24,.31,0)}" fill="#7a7c82"/>`;
   // Lower and Upper Box step DOWN toward the stage. Seen from the back, risers face away,
   // so we show only treads, their lit front edges, and the shadow on the lower level beyond each edge.
   const drop=(u0,u1,v,d,o)=>`<polygon points="${quad(u0,u1,v-d,v,lift(v))}" fill="#000" opacity="${o}"/>`;
   const edge=(u0,u1,v,w)=>{const a=P(u0,v),c=P(u1,v);return `<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="#e9c988" stroke-width="${w}"/>`};
-  [[.31,.63,'#716b61'],[.63,1,'#837d72']].forEach(([w0,end,floor])=>{
-    s+=`<polygon points="${quad(0,1,w0,end)}" fill="${floor}"/>`+drop(0,1,w0,.035,.5)+edge(0,1,w0,3);
+  [[.31,.63,'#636569'],[.63,1,'#6b6d72']].forEach(([w0,end,floor])=>{
+    s+=`<polygon points="${quad(0,1,w0,end)}" fill="${floor}"/>`+drop(0,1,w0,w0===.31?.01:.035,.5)+edge(0,1,w0,3);
     (w0===.31?[...AISLES.flatMap(([a,c])=>[[a,a+.022],[c-.022,c]]),[0,.04],[.96,1]]:AISLES).forEach(([u0,u1])=>{
-      const from=w0===.31?.407:.729, N=w0===.31?5:6, step=(end-from)/N;
+      const [from,to]=BANDS[w0===.31?1:2], N=6, step=(to-from)/N;
       for(let k=0;k<N;k++){const v=from+step*k;
-        s+=`<polygon points="${quad(u0,u1,v,v+step)}" fill="rgb(${120+k*7},${114+k*7},${104+k*7})"/>`;}
+        s+=`<polygon points="${quad(u0,u1,v,v+step)}" fill="rgb(${100+k*7},${102+k*7},${108+k*7})"/>`;}
       for(let k=0;k<N;k++){const v=from+step*k;
-        s+=drop(u0,u1,v,step*.4,.45)+edge(u0,u1,v,1+v*1.6);}
+        s+=(k?drop(u0,u1,v,step*.4,.45):'')+edge(u0,u1,v,1+v*1.6);}
     });
   });
   // stairs going down beside Area 7 (left) and Area 9 (right)
   [[.008,.072],[.928,.992]].forEach(([u0,u1])=>{
-    const s0=.85;
-    s+=`<polygon points="${quad(u0,u1,s0,.99)}" fill="#0b0e14" stroke="#e9c988" stroke-width="2"/>`;
-    const N=5;for(let k=0;k<N;k++){const v0=s0+(.99-s0)*k/N,v1=v0+(.99-s0)/N*.6,shade=20+(N-1-k)*11;
+    const s0=.775, e0=.915;
+    s+=`<polygon points="${quad(u0,u1,s0,e0)}" fill="#0b0e14" stroke="#e9c988" stroke-width="2"/>`;
+    const N=5;for(let k=0;k<N;k++){const v0=s0+(e0-s0)*k/N,v1=v0+(e0-s0)/N*.6,shade=20+(N-1-k)*11;
       s+=`<polygon points="${quad(u0+.006,u1-.006,v0+.004,v1)}" fill="rgb(${shade},${shade+5},${shade+16})"/>`}
   });
   // entrances: a lit opening in the floor between the two narrow stairs
   AISLES.forEach(([a,c])=>{
     const u0=a+.022,u1=c-.022;
-    s+=`<polygon points="${quad(u0,u1,.432,.54)}" fill="#14100a" stroke="#e9c988" stroke-width="2"/>`
-      +`<polygon points="${quad(u0+.004,u1-.004,.437,.48)}" fill="#fff1c4"/>`
-      +`<polygon points="${quad(u0+.004,u1-.004,.48,.508)}" fill="#c99d4e"/>`;
+    s+=`<polygon points="${quad(u0,u1,.367,.475)}" fill="#14100a" stroke="#e9c988" stroke-width="2"/>`
+      +`<polygon points="${quad(u0+.004,u1-.004,.372,.415)}" fill="#fff1c4"/>`
+      +`<polygon points="${quad(u0+.004,u1-.004,.415,.443)}" fill="#c99d4e"/>`;
   });
   [.31,.63].forEach(v=>[0,1].forEach(u=>{const a=P(u,v,lift(v)-D),c=P(u,v);
     s+=`<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="#e9c988" stroke-width="4"/>`}));
   // handrails
-  [[.008,.85,.99],[.072,.85,.99],[.928,.85,.99],[.992,.85,.99],[.307,.432,.54],[.348,.432,.54],[.652,.432,.54],[.693,.432,.54]].forEach(([u,f,e])=>{
+  [[.008,.775,.915],[.072,.775,.915],[.928,.775,.915],[.992,.775,.915],[.307,.367,.475],[.348,.367,.475],[.652,.367,.475],[.693,.367,.475]].forEach(([u,f,e])=>{
     const top_=v=>{const [x,y]=P(u,v);return [x,y-H*(.018+.02*v)]};
     for(let k=0;k<=4;k++){const v=f+(e-f)*k/4,a=P(u,v),c=top_(v);
       s+=`<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="#aeb6c2" stroke-width="${W*.003}"/>`}
@@ -3139,7 +3147,7 @@ function hallSVG(t,b,fixed){
     s+=`<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="#eef2f7" stroke-width="${W*.005}" stroke-linecap="round"/>`;
   });
   // cross rail joining each entrance's two handrails
-  [[.307,.348,.54],[.652,.693,.54],[.008,.072,.99],[.928,.992,.99]].forEach(([l,r,e])=>{
+  [[.307,.348,.475],[.652,.693,.475],[.008,.072,.915],[.928,.992,.915]].forEach(([l,r,e])=>{
     const [x1,y1]=P(l,e),[x2,y2]=P(r,e),h=H*(.018+.02*e);
     s+=`<line x1="${x1}" y1="${y1-h}" x2="${x2}" y2="${y2-h}" stroke="#eef2f7" stroke-width="${W*.005}" stroke-linecap="round"/>`;
   });
@@ -3192,6 +3200,11 @@ addEventListener('resize',()=>{if(isWide()&&$('.scroll'))fitArea()});
 function viewReserve(t,b){
   const old=$('.scroll'), pos=old?[old.scrollLeft,old.scrollTop,old.dataset.area]:null;
   const open=isOpen();
+  if(!ui.found&&shutFor(event())){ // nothing is open: show the faded dates only, no seat map
+    $('#main').classList.remove('split');
+    $('#main').innerHTML=`${dayCards()}<div class="banner">${t_('Reservations for this gathering are closed.')}</div>`;
+    showNotice();return;
+  }
   let h=ui.admin?'':steps(ui.area?1:0);
   if(!open&&!ui.admin) h+=`<div class="banner">${t_('Reservations for this gathering are closed.')}</div>`;
   if(!ui.area) h+=dayCards();
@@ -3229,8 +3242,13 @@ function viewReserve(t,b){
   }
   $('#main').innerHTML=h;
   sideMap(t,b);
-  if(event().notice)$('#main').insertAdjacentHTML('afterbegin',`<div class="banner" role="status"><b>${esc(event().notice)}</b></div>`);
+  showNotice();
   if(pos&&pos[2]==ui.area){const s=$('.scroll');if(s){s.scrollLeft=pos[0];s.scrollTop=pos[1]}}
+}
+
+// the announcement sits in its own full-width row, so the two columns below it stay where they are
+function showNotice(){
+  if(event().notice)$('#main').insertAdjacentHTML('afterbegin',`<div class="banner notice" role="status"><b>${esc(event().notice)}</b></div>`);
 }
 
 function renderBar(){
