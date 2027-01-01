@@ -3436,13 +3436,63 @@ function ticketCard(x){
    <p class="code">${x.code}</p><p style="margin-top:8px"><b>${esc(x.name)}</b><br></p>${seatSummary(x.seats)}${x.seats.some(s=>x.names&&x.names[s])?`<details><summary>${t_('Names per seat')}</summary><div class="list">${x.seats.filter(s=>x.names&&x.names[s]).map(s=>s+' – '+esc(x.names[s])).join('<br>')}</div></details>`:''}</div><div class="cut"></div><div class="foot">
    <p class="mute" style="margin-bottom:10px">${t_('Status')}: ${x.status}${x.checkedIn?' · checked in':''}. ${t_('Save or download this ticket.')}</p>
    ${x.status==='confirmed'?`<details ${x.seats.length>4?'':'open'}><summary>${t_('Find my seat')}</summary><div class="row list" style="margin:0 0 8px">${x.seats.map(no=>`<button class="btn" data-locate="${no}">${t_('Find seat {no}',{no})}</button>`).join('')}</div></details>`:''}
+   ${x.status==='confirmed'&&x.seats.length>1?`<details open><summary>Seat tickets (one QR each)</summary><div class="row list" style="margin:0 0 8px">${x.seats.map(no=>`<button class="btn" data-download="${seatCode(x,no)}">Seat ${no}</button>`).join('')}<button class="btn" data-download="${x.code}-ALL">Download all ${x.seats.length}</button></div></details>`:''}
    <div class="row" style="margin:0">${x.status==='confirmed'?`<button class="btn main" data-download="${x.code}">${t_('Download ticket')}</button>`:''}
-   ${x.status==='confirmed'&&!x.checkedIn?`<button class="btn" data-cancel="${x.code}">${t_('Cancel reservation')}</button>`:''}</div>
+   ${x.status==='confirmed'&&!anyIn(x)?`<button class="btn" data-cancel="${x.code}">${t_('Cancel reservation')}</button>`:''}</div>
    <button class="btn" data-view="reserve" style="width:100%;margin-top:10px">← ${t_('Back to reservation')}</button></div></div>`;
 }
 function download(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
-function downloadTicket(code){
+// ---- One ticket and QR per seat: CODE-0090 ----
+const seatCode=(x,s)=>x.code+'-'+String(s).padStart(4,'0');
+const localIn=()=>{try{return JSON.parse(localStorage.getItem('mph-in'))||{}}catch(e){return {}}};
+const seatIn=(x,s)=>x.checkedIn||(x.entered&&x.entered[s])||localIn()[seatCode(x,s)];
+const anyIn=x=>x.seats.some(s=>seatIn(x,s));
+// ---- Ticket designs: 1 (header band) and 2 (diagonal), chosen per gathering ----
+const DESIGNS={'1-purple':'1 Purple','1-yellow':'1 Yellow','1-blue':'1 Blue','2-purple':'2 Purple','2-yellow':'2 Yellow','2-blue':'2 Blue'};
+const designOf=e=>DESIGNS[e.design]?e.design:'1-blue';
+async function drawTicket(key,ev,seat,area,id){
+  const [kind,color]=key.split('-'),yel=color==='yellow',gold='#ffc41e',F='Poppins,sans-serif';
+  const [dk,main,p1,p2,pt,pn]={purple:['#371469','#732db4','#461987','#873cc8','#fff',gold],yellow:['#462d00','#8c5a00','#ffb800','#ffdc46','#322000','#322000'],blue:['#0a2463','#005ce6','#0037a0','#0078eb','#fff',gold]}[color];
+  try{await document.fonts.load('800 60px Poppins')}catch(e){}
+  const c=document.createElement('canvas');c.width=1350;c.height=600;const g=c.getContext('2d');
+  const box=(x,y,w,h,r,col)=>{g.fillStyle=col;g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();g.fill()};
+  const text=(t,x,y,size,col,max)=>{g.font=`800 ${size}px ${F}`;g.fillStyle=col;g.textAlign='center';g.textBaseline='middle';g.fillText(t,x,y,max)};
+  const qr=(cx,cy,size)=>{const q=qrOf(id),n=q.getModuleCount(),u=size/(n+4),x0=cx-size/2+2*u,y0=cy-size/2+2*u;
+    box(cx-size/2,cy-size/2,size,size,30,'#fff');
+    for(let r=0;r<n;r++)for(let k=0;k<n;k++){
+      if(!q.isDark(r,k)||(r<7&&(k<7||k>=n-7))||(r>=n-7&&k<7))continue;
+      if(kind==='1')box(x0+k*u,y0+r*u,u,u,u*.35,dk);else box(x0+k*u+u*.08,y0+r*u,u*.84,u,u*.4,dk)}
+    for(const [r,k] of [[0,0],[0,n-7],[n-7,0]]){const x=x0+k*u,y=y0+r*u;box(x,y,7*u,7*u,u*1.5,main);box(x+u,y+u,5*u,5*u,u*.9,'#fff');box(x+2*u,y+2*u,3*u,3*u,u*.6,dk)}};
+  const d=ev.date?new Date(ev.date):null,num=String(seat).padStart(4,'0');
+  const when=d?d.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})+' · '+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}):'';
+  box(0,0,1350,600,36,'#fff');g.save();g.clip();
+  if(kind==='1'){
+    g.fillStyle=yel?gold:dk;g.fillRect(0,0,1350,140);g.fillStyle=yel?dk:gold;g.fillRect(0,140,1350,16);
+    text(ev.name+(when?' · '+when:''),675,72,46,yel?dk:'#fff',1260);
+    qr(1070,378,400);text(num,440,330,230,main,620);box(260,470,360,95,47,gold);text('Area '+area,440,520,58,dk,320);
+  }else{
+    const gr=g.createLinearGradient(0,0,1350,0);gr.addColorStop(0,p1);gr.addColorStop(1,p2);g.fillStyle=gr;g.fillRect(0,0,1350,600);
+    g.fillStyle='#fff';g.beginPath();g.moveTo(0,0);g.lineTo(800,0);g.lineTo(620,600);g.lineTo(0,600);g.fill();
+    g.strokeStyle=yel?dk:gold;g.lineWidth=24;g.beginPath();g.moveTo(815,0);g.lineTo(635,600);g.stroke();
+    qr(345,300,450);text(ev.name,1040,110,54,pt,520);text(num,1035,270,180,pn,520);text('Area '+area,1020,410,72,pt,520);text(when,990,510,30,pt,600);
+  }
+  g.restore();return c;
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-preview]');if(!b)return;
+  const ev=event(b.dataset.preview),c=await drawTicket(designOf(ev),ev,1234,2,'SAMPLE-1234');
+  modal(`<div class="card wide"><h2>Ticket preview</h2><img src="${c.toDataURL()}" alt="Sample ticket" style="width:100%;margin-bottom:12px"><p class="mute" style="margin-bottom:10px">Sample seat and QR. Not valid for entry.</p><button class="btn main" data-act="close">Close</button></div>`);
+});
+async function downloadSeat(x,s){
+  const id=seatCode(x,s),ev=event(x.event);
+  (await drawTicket(designOf(ev),ev,s,SEATS[s].a,id)).toBlob(blob=>download(`ticket-${id}.png`,blob));
+}
+function downloadTicket(key){
+  const [code,seat]=key.split('-');
   const x=db.bookings.find(b=>b.code===code);if(!x)return;
+  if(seat==='ALL')return x.seats.forEach((s,i)=>setTimeout(()=>downloadSeat(x,s),i*600));
+  if(seat)return downloadSeat(x,+seat);
+  if(x.seats.length===1)return downloadSeat(x,x.seats[0]);
   const q=qrOf(x.code),m=q.getModuleCount(),lines=x.seats.map(s=>label(s)+(x.names&&x.names[s]?' – '+x.names[s]:''));
   const c=document.createElement('canvas');c.width=720;c.height=640+lines.length*34;
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#111';g.textAlign='center';
@@ -3490,15 +3540,17 @@ function spots(x){
 }
 function check(q){
   load(); q=q.trim().toUpperCase();
-  const x=active().find(b=>b.code===q||(/^\d+$/.test(q)&&b.seats.includes(+q)));
+  const one=q.match(/^([A-Z0-9]+)-(\d+)$/),seat=one?+one[2]:0;if(one)q=one[1];
+  const x=active().find(b=>(b.code===q&&(!seat||b.seats.includes(seat)))||(/^\d+$/.test(q)&&b.seats.includes(+q)));
   const res=$('#res');
   if(!x){const o=db.bookings.find(b=>b.code===q&&b.status==='confirmed');return res.innerHTML=`<div class="result bad">NOT FOUND for this gathering${o?'<br>This code is for '+esc(eventName(o.event)):''}</div>`}
   ui.last=x.code;
   const show=()=>setTimeout(()=>document.querySelectorAll('.strip').forEach(t=>{const e=t.querySelector('.on');if(e)t.scrollLeft=e.offsetLeft-t.clientWidth/2}));
-  const seats=x.seats.map(s=>label(s)+' – '+esc(seatName(x,s))).join('<br>');
-  if(x.checkedIn) return res.innerHTML=`<div class="result bad">ALREADY USED<br>${esc(x.checkedIn)}<br>${esc(x.name)}<br>${seats}</div>`+spots(x),show();
-  const note=x.seats.some(no=>SEATS[no].tag==='Priority')?'<br>Check Priority Seat eligibility':'';
-  res.innerHTML=`<div class="result ok">VALID${note}<br>${esc(x.name)}<br>${seats}</div><button class="btn main" data-admit="${x.code}" style="width:100%;margin-top:10px">Admit</button>`+spots(x);
+  const list=seat?[seat]:x.seats,used=list.every(s=>seatIn(x,s));
+  const seats=list.map(s=>label(s)+' – '+esc(seatName(x,s))+(!used&&seatIn(x,s)?' (already in)':'')).join('<br>');
+  if(used) return res.innerHTML=`<div class="result bad">ALREADY USED<br>${esc(seatIn(x,list[0]))}<br>${esc(x.name)}<br>${seats}</div>`+spots(x),show();
+  const note=list.some(no=>SEATS[no].tag==='Priority')?'<br>Check Priority Seat eligibility':'';
+  res.innerHTML=`<div class="result ok">VALID${note}<br>${esc(x.name)}<br>${seats}</div><button class="btn main" data-admit="${seat?seatCode(x,seat):x.code}" style="width:100%;margin-top:10px">Admit</button>`+spots(x);
   show();
 }
 const canvas=document.createElement('canvas');
@@ -3565,8 +3617,9 @@ function viewAdmin(){
    <td>${x.status==='confirmed'?`<button class="btn" data-info="${x.code}">View</button> <button class="btn" data-cancel="${x.code}">Cancel</button> <button class="btn" data-move="${x.code}">Change seats</button>`:xBtn(`data-hide="${x.code}"`,'Remove from list')}</td></tr>`).join('')||'<tr><td colspan="5">No reservations yet.</td></tr>'}</table></div>
    <h3>Waitlist</h3><div class="table"><table><tr><th>Name</th><th>Mobile</th><th>Seats</th><th></th></tr>
    ${wait.map(([w,i])=>`<tr><td>${esc(w.name)}</td><td>${esc(w.mobile)}</td><td>${w.count}</td><td>${xBtn(`data-unwait="${i}"`,'Remove from waitlist')}</td></tr>`).join('')||'<tr><td colspan="4">No one waiting.</td></tr>'}</table></div>
-   <h3>Gatherings</h3><div class="table"><table><tr><th>Name</th><th>Date and time</th><th>Reservations</th><th></th><th>Booking opens</th><th>Booking closes</th><th>Announcement</th><th></th></tr>
+   <h3>Gatherings</h3><div class="table"><table><tr><th>Name</th><th>Date and time</th><th>Ticket design</th><th>Reservations</th><th></th><th>Booking opens</th><th>Booking closes</th><th>Announcement</th><th></th></tr>
    ${db.events.map(e=>`<tr><td><input data-ev="${esc(e.id)}" data-key="name" value="${esc(e.name)}" maxlength="80" aria-label="Gathering name"></td><td><input type="datetime-local" data-ev="${esc(e.id)}" data-key="date" value="${esc(e.date)}" aria-label="Date and time"></td>
+   <td><select data-ev="${esc(e.id)}" data-key="design" aria-label="Ticket design">${Object.entries(DESIGNS).map(([k,v])=>`<option value="${k}" ${designOf(e)===k?'selected':''}>Design ${v}</option>`).join('')}</select> <button class="btn" data-preview="${esc(e.id)}">Preview</button></td>
    <td><button class="btn ${e.open?'on':''}" data-open="${esc(e.id)}">${e.open?'Open':'Closed'}</button></td><td><button class="btn" data-delev="${esc(e.id)}">Delete</button></td>${['opens','closes'].map(k=>`<td><input type="datetime-local" data-ev="${esc(e.id)}" data-key="${k}" value="${esc(e[k]||'')}" aria-label="Booking ${k}"></td>`).join('')}<td><input data-ev="${esc(e.id)}" data-key="notice" value="${esc(e.notice||'')}" maxlength="140" style="min-width:220px" aria-label="Announcement"></td><td><button class="btn" data-copyev="${esc(e.id)}">Copy</button></td></tr>`).join('')}</table></div>
    <button class="btn" data-act="addev">Add gathering</button>`;
   filterRows();setTimeout(showLive);
@@ -3697,7 +3750,12 @@ document.addEventListener('click',async e=>{
   if(d.locate){const x=db.bookings.find(b=>b.code===ui.last);if(x)ui.event=x.event;ui.sel.clear();ui.found=+d.locate;ui.area=SEATS[ui.found].a;ui.view='reserve';render();showFound();return}
   if(d.download){downloadTicket(d.download);return}
   if(d.cancel){if(await dialog(t_('Cancel this reservation and free the seats?'),true)){load();const x=db.bookings.find(b=>b.code===d.cancel);if(x){x.status='cancelled';save()}closeModal();render()}return}
-  if(d.admit){load();const x=db.bookings.find(b=>b.code===d.admit);const ok=x&&x.status==='confirmed'&&!x.checkedIn;if(ok){x.checkedIn=new Date().toLocaleString();save()}$('#res').innerHTML=ok?'<div class="result ok">Admitted</div>'+spots(x):'<div class="result bad">Not admitted. Check the ticket again.</div>';return}
+  if(d.admit){load();const [code,seat]=d.admit.split('-'),x=db.bookings.find(b=>b.code===code);
+    const list=x&&x.status==='confirmed'?(seat?[+seat]:x.seats).filter(n=>x.seats.includes(n)&&!seatIn(x,n)):[];
+    if(list.length){const now=new Date().toLocaleString(),mem=localIn();x.entered={...x.entered};list.forEach(n=>{x.entered[n]=mem[seatCode(x,n)]=now});
+      try{localStorage.setItem('mph-in',JSON.stringify(mem))}catch(e){}
+      if(x.seats.every(n=>seatIn(x,n)))x.checkedIn=now;save()}
+    $('#res').innerHTML=list.length?'<div class="result ok">Admitted '+list.length+'</div>'+spots(x):'<div class="result bad">Not admitted. Check the ticket again.</div>';return}
   if(d.unwait!==undefined){const w=(db.wait[ui.event]||[])[+d.unwait];if(w&&await dialog('Remove this person from the waitlist?',true)){hide(waitKey(w));render()}return}
   if(d.hide){if(await dialog('Remove this entry from the list?',true)){hide('b:'+d.hide);render()}return}
   if(d.open){load();const v=db.events.find(x=>x.id===d.open);v.open=!v.open;save();render();return}
@@ -3725,7 +3783,7 @@ document.addEventListener('click',async e=>{
     case 'scan':startScan();break;
     case 'stop':stopScan();break;
     case 'addev':load();db.events=[...db.events,{id:'e'+Date.now(),name:'New gathering',date:'',open:false}];save();render();break;
-    case 'noshow':if(await dialog('Cancel every reservation for this gathering that has not checked in?',true)){load();active().forEach(x=>{if(!x.checkedIn)x.status='no-show'});save();render()}break;
+    case 'noshow':if(await dialog('Cancel every reservation for this gathering that has not checked in?',true)){load();active().forEach(x=>{if(!anyIn(x))x.status='no-show'});save();render()}break;
   }
 });
 document.addEventListener('change',e=>{const el=e.target;
