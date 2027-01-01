@@ -484,7 +484,6 @@ main.split>.banner.notice{grid-column:1/-1;margin:0;min-width:0}
 <main id="main"></main>
 <div id="bar"></div>
 <div id="modal"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>//---------------------------------------------------------------------
 //
 // QR Code Generator for JavaScript
@@ -2892,7 +2891,8 @@ const t_=(s,v={})=>((lang==='tl'&&TL[s])||s).replace(/\{(\w+)\}/g,(m,k)=>v[k]);
 const KEY='mph-seats-v1';
 const SAMPLE=[['e1','Sample Gathering 1'],['e2','Sample Gathering 2'],['e3','Sample Gathering 3']].map(([id,name])=>({id,name,date:'',open:true}));
 let db={bookings:[],blocked:{},events:SAMPLE,wait:{}};
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.bookings)&&d.blocked)db={events:SAMPLE,wait:{},...d}}catch(e){}}
+let loaded=false;
+function load(){if(API_URL&&loaded)return;loaded=true;try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.bookings)&&d.blocked)db={events:SAMPLE,wait:{},...d}}catch(e){}}
 function keep(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){if(!API_URL)dialog('This browser could not save the data. It will be lost when the page closes.')}}
 // ---- Shared database: paste your Supabase project URL and publishable key ----
 const API_URL='https://tdjuydbalwgrbtqansgn.supabase.co';   // https://xxxx.supabase.co
@@ -2919,7 +2919,7 @@ async function pull(){
 }
 function save(extra={}){
   keep();if(!API_URL)return Promise.resolve(true);
-  const changes=db.bookings.filter(b=>seen[b.code]!==JSON.stringify(b));
+  const changes=db.bookings.filter(b=>!b.code.startsWith('hidden-')&&seen[b.code]!==JSON.stringify(b));
   const cfg=ui.user&&ui.user.role==='admin'&&cfgOf()!==seenCfg?JSON.parse(cfgOf()):null;
   const added=changes.filter(b=>!seen[b.code]);
   changes.forEach(b=>seen[b.code]=JSON.stringify(b));seenCfg=cfgOf();gen++;busy++;
@@ -2971,7 +2971,7 @@ function closeModal(){clearInterval(timer);stopScan();$('#modal').innerHTML=''}
 // ---- Who is using the page: visitor or staff (kept until the tab closes) ----
 const ROLES={visitor:['reserve','ticket'],helpdesk:['reserve','list','checkin','ticket'],admin:['reserve','ticket','checkin','admin']};
 function setUser(u){ui.user=u;ui.authed=!!u&&u.role==='admin';try{u?sessionStorage.setItem('mph-user',JSON.stringify(u)):sessionStorage.removeItem('mph-user')}catch(e){}}
-try{const u=JSON.parse(sessionStorage.getItem('mph-user'));if(u&&ROLES[u.role])setUser(u)}catch(e){}
+try{const u=JSON.parse(sessionStorage.getItem('mph-user'));if(u&&ROLES[u.role]){setUser(u);if(API_URL&&u.role!=='visitor')db.bookings=[]}}catch(e){}
 const me=()=>{try{return JSON.parse(localStorage.getItem('mph-me'))||{}}catch(e){return {}}};
 const mine=k=>ui.user&&ui.user.role==='visitor'?esc(ui.user[k]):'';
 function signOut(){closeModal();ui.sel.clear();Object.assign(ui,{admin:false,priorityOK:false,view:'reserve',area:0,last:null,who:'visitor'});setUser(null);try{localStorage.removeItem('mph-me')}catch(e){}if(API_URL){try{localStorage.removeItem(KEY)}catch(e){}db={bookings:[],blocked:{},events:SAMPLE,wait:{}};seen={}}render();scrollTo(0,0)}
@@ -3741,7 +3741,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;
     load();(db.wait[ui.event]=db.wait[ui.event]||[]).push({name,mobile:f.elements.mobile.value.replace(/\D/g,''),count:+f.elements.count.value});save({wait:{event:ui.event,entry:db.wait[ui.event].at(-1)}});closeModal();dialog(t_('You are on the waitlist.'))}
   if(f.id==='lookup'){load();ui.last=f.elements.code.value.trim().toUpperCase();render();pull()}
   if(f.id==='door')check(f.elements.q.value)});
-addEventListener('storage',()=>{load();if(!$('#modal').innerHTML&&!drag&&ui.view!=='checkin')render()});
+addEventListener('storage',()=>{if(API_URL)return pull();load();if(!$('#modal').innerHTML&&!drag&&ui.view!=='checkin')render()});
 if(API_URL)$('.note').textContent='Prototype for testing. Use made-up details.';
 render();pull();
 // ---- Ripple where a button is tapped ----
@@ -3771,8 +3771,8 @@ setInterval(showLed,250);
 function ledSound(){const v=$('#led video');if(v){v.muted=false;v.play().catch(()=>{})}}
 document.addEventListener('click',ledSound,true);
 document.addEventListener('keydown',ledSound,true);
-// ---- Who is active now (Supabase Realtime presence; nothing is stored) ----
-let room=null,sent='',roomUp=false;
+// ---- Who is active now (kept for 30 seconds in the database; see presence.sql) ----
+let sent='',sentAt=0,asking=false,people=[],roomUp=false,roomWhy='';
 const shortName=n=>{const w=n.trim().split(/\s+/);return w.length>1?w[0]+' '+w.at(-1)[0]+'.':w[0]};
 const myId=Math.random().toString(36).slice(2);
 function myStatus(){
@@ -3781,28 +3781,33 @@ function myStatus(){
   const codes=myCodes(),seats=active().filter(x=>codes.includes(x.code)).flatMap(x=>x.seats);
   return seats.length?'Booked: '+seats.join(', '):'Looking, not booked yet';
 }
-function announce(){
-  if(room&&roomUp){
-    const u=ui.user,v=u&&u.role==='visitor'?{name:shortName(u.name),status:myStatus(),event:ui.event}:null,j=JSON.stringify(v);
-    if(j!==sent){sent=j;v?room.track(v):room.untrack()}
-  }
+async function announce(){
   showLive();
+  if(!API_URL||asking)return;
+  const u=ui.user,visitor=u&&u.role==='visitor';
+  const q=visitor?{id:myId,name:shortName(u.name),status:myStatus(),event:ui.event}:{id:myId,role:u?u.role:'',pw:u?u.pw:''};
+  const j=JSON.stringify(q),now=Date.now();
+  if(!u&&!sent.includes('"name"'))return;            // signed out and never listed
+  if(j===sent&&now-sentAt<(visitor?8000:4000))return; // send changes at once, otherwise just check in now and then
+  asking=true;
+  try{
+    const r=await fetch(API_URL+'/rest/v1/rpc/presence',{method:'POST',headers:{apikey:API_KEY,'Content-Type':'application/json'},body:JSON.stringify({q})});
+    if(!r.ok)throw new Error(r.status===404?'run presence.sql in Supabase':'error '+r.status);
+    const d=await r.json();people=d.list;roomUp=!u||visitor||d.staff;roomWhy=roomUp?'':'sign out and log in again';
+  }catch(e){roomUp=false;roomWhy=e instanceof TypeError?'no connection':e.message}
+  sent=j;sentAt=now;asking=false;showLive();
 }
 function showLive(){
   const box=$('#live'),u=ui.user;if(!box)return;
-  const all=room?Object.entries(room.presenceState()).map(([id,m])=>({id,...m.at(-1)})):[];
+  const all=roomUp?people:[];
   const now=$('#booking');if(now)now.textContent=roomUp?all.length:'–'; // only visitors are counted
   let h='';
   if(u&&u.role==='visitor'){const k=all.filter(x=>x.id!==myId&&x.event===ui.event).length;if(k)h=`<p class="mute">${t_('Others booking now: {k}',{k})}</p>`}
   else if(u){
     const rows=all.map(x=>`<li><i></i><b>${esc(x.name||'')}</b><span>${esc(x.status||'')} · ${esc(event(x.event).name)}</span></li>`).join('');
-    h=`<div class="live"><b>${roomUp?'Active now ('+all.length+')':'Live list is not connected'}</b><ul>${rows}</ul></div>`;
+    h=`<div class="live"><b>${roomUp?'Active now ('+all.length+')':'Live list is off: '+esc(roomWhy||'connecting…')}</b><ul>${rows}</ul></div>`;
   }
   if(box.innerHTML!==h)box.innerHTML=h;
-}
-if(window.supabase&&API_URL){
-  room=window.supabase.createClient(API_URL,API_KEY).channel('mph-active',{config:{presence:{key:myId}}});
-  room.on('presence',{event:'sync'},showLive).subscribe(st=>{roomUp=st==='SUBSCRIBED';sent='';announce()});
 }
 setInterval(announce,1500);
 pull();setInterval(pull,10000);
