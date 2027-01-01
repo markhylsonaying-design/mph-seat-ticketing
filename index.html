@@ -3360,7 +3360,7 @@ async function openForm(){
    <label>${t_('Full name')}<input name="name" required maxlength="80" value="${mine('name')||esc(me().name||'')}" autocomplete="name"></label>
    <label>${t_('Mobile number')}<input type="tel" name="mobile" required pattern="[0-9+ ]{7,16}" maxlength="16" autocomplete="tel" value="${ui.user.role==='visitor'?esc(me().mobile||''):''}"></label>
    <label>${t_('Email (optional)')}<input type="email" name="email" maxlength="80" value="${mine('email')||(ui.user.role==='visitor'?esc(me().email||''):'')}"></label></div>
-   ${seats.length>1?`<details><summary>${t_('Add companion names (optional)')}</summary><div class="names">${seats.slice(1).map(no=>`<input name="c${no}" maxlength="80" placeholder="${t_('Seat {no}',{no})}" aria-label="${t_('Companion name for seat {no} (optional)',{no})}">`).join('')}</div></details>`:''}
+   ${nameBox(seats)}
    <label><input type="checkbox" required> ${t_('I agree that these details are used for this reservation.')}</label>
    <div class="row acts"><button class="btn main">${t_('Reserve seats')}</button><button type="button" class="btn" data-act="close">${t_('Back')}</button></div></form>`);
   timer=setInterval(()=>{
@@ -3370,7 +3370,38 @@ async function openForm(){
   },500);
 }
 
+// every seat is named by hand, the booker's own included
+function nameBox(seats){
+  const tl=lang==='tl',n=seats.length;
+  return `<section class="who" aria-labelledby="whoh"><h3 id="whoh">🎫 ${tl?'Sino ang uupo?':'Who will sit in each seat?'} <small>${tl?'kailangan':'required'}</small></h3>
+   <p>${tl?'Isulat ang pangalan sa bawat upuan. Kung dadalo ka, isulat din ang sarili mong pangalan.':'Write a name for every seat. If you are attending, write your own name too.'}</p>
+   <div class="names">${seats.map(no=>`<label><b>${tl?'Upuan':'Seat'} ${no}</b><input name="c${no}" required pattern=".*\\S.*" maxlength="80" autocomplete="off" placeholder="${tl?'Buong pangalan':'Full name'}"></label>`).join('')}</div>
+   <p class="count" data-left aria-live="polite">${tl?`${n} upuan pa ang walang pangalan`:`${n} seat${n>1?'s still need':' still needs'} a name`}</p></section>`;
+}
+const blankNames=f=>[...f.querySelectorAll('.who input')].filter(i=>!i.value.trim());
+document.addEventListener('input',e=>{
+  const box=e.target.closest('.who');if(!box)return;
+  e.target.classList.toggle('filled',!!e.target.value.trim());
+  const n=blankNames(box).length,tl=lang==='tl';
+  box.querySelector('[data-left]').textContent=!n?(tl?'✓ May pangalan na ang lahat':'✓ Every seat has a name'):tl?`${n} upuan pa ang walang pangalan`:`${n} seat${n>1?'s still need':' still needs'} a name`;
+});
+document.head.insertAdjacentHTML('beforeend',`<style>
+.who{margin:14px 0;padding:14px;border:3px solid #f5a800;border-radius:16px;background:#fff6da;color:#101a33;text-align:left}
+.who h3{margin:0 0 4px;border:0;padding:0;font-size:18px;color:#101a33}
+.who h3 small{font-size:11px;font-weight:700;background:#101a33;color:#fff;border-radius:20px;padding:3px 9px;margin-left:4px;vertical-align:middle;white-space:nowrap}
+.who p{margin:0 0 8px;font-size:13.5px;color:#4a3a05}
+.who .names{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.who label{display:block;margin:0;color:#101a33}
+.who label b,.who .you b{display:inline-block;font-size:12.5px;margin-bottom:3px}
+.who input{width:100%;box-sizing:border-box;min-height:46px;margin:0;background:#fff;color:#101a33;border:2px solid #d99400;border-radius:10px}
+.who input:focus{outline:3px solid #0d5fd6;border-color:#0d5fd6}
+.who input:user-invalid{border-color:#d62828;background:#fff1f1}
+.who input.filled{border-color:#1f9d55;background:#f0fbf4}
+.who .count{margin:8px 0 0;font-weight:700}
+@media(prefers-reduced-motion:no-preference){.who{animation:whoflash 1s ease-in-out .3s 3}}
+@keyframes whoflash{50%{box-shadow:0 0 0 7px #f5a80066}}</style>`);
 async function confirmBooking(f){
+  const blank=blankNames(f);if(blank.length){blank[0].focus();return}
   load();
   const tk=takenSet(),b=blockedSet();
   if(!isOpen()){closeModal();ui.sel.clear();render();return dialog(t_('Reservations for this gathering are closed.'))}
@@ -3485,9 +3516,17 @@ document.addEventListener('click',async e=>{
   const ev=event(b.dataset.preview),c=await drawTicket(designOf(ev),ev,1234,2,'SAMPLE-1234');
   modal(`<div class="card wide"><h2>Ticket preview</h2><img src="${c.toDataURL()}" alt="Sample ticket" style="width:100%;margin-bottom:12px"><p class="mute" style="margin-bottom:10px">Sample seat and QR. Not valid for entry.</p><button class="btn main" data-act="close">Close</button></div>`);
 });
+function withName(t,name){
+  const c=document.createElement('canvas');c.width=t.width;c.height=t.height+110;const g=c.getContext('2d');
+  g.fillStyle='#fff';g.beginPath();g.roundRect?g.roundRect(0,0,c.width,c.height,36):g.rect(0,0,c.width,c.height);g.fill();
+  g.drawImage(t,0,0);g.fillStyle='#0a2463';g.textAlign='center';g.textBaseline='middle';
+  g.font='800 56px Poppins,sans-serif';g.fillText(name,c.width/2,t.height+55,c.width-80);return c;
+}
 async function downloadSeat(x,s){
   const id=seatCode(x,s),ev=event(x.event);
-  (await drawTicket(designOf(ev),ev,s,SEATS[s].a,id)).toBlob(blob=>download(`ticket-${id}.png`,blob));
+  const c=withName(await drawTicket(designOf(ev),ev,s,SEATS[s].a,id),seatName(x,s));
+  const blob=await new Promise(r=>c.toBlob(r));if(!blob)throw new Error('no image');
+  download(`ticket-${id}.png`,blob);
 }
 async function downloadTicket(key){
   const [code,seat]=key.split('-');
@@ -3880,35 +3919,154 @@ document.addEventListener('click',async e=>{
   try{await navigator.clipboard.writeText(url);b.textContent='Link copied'}
   catch(err){modal(`<div class="card"><h2>Download link</h2><p style="word-break:break-all;margin-bottom:10px">${esc(url)}</p><button class="btn main" data-act="close">Close</button></div>`)}
 });
+// the link opens a page of its own: tickets only, no sign-in
+const gotList=()=>{try{return JSON.parse(localStorage.getItem('mph-got'))||[]}catch(e){return []}};
+let gotNow=[],tkBooking=null,tkBusy=false;
+const hasGot=id=>gotNow.includes(id)||gotList().includes(id);
+function markGot(id){gotNow.push(id);try{localStorage.setItem('mph-got',JSON.stringify([...new Set([...gotList(),id])]))}catch(e){}}
+document.head.insertAdjacentHTML('beforeend',`<style>
+body.tkmode>*:not(#tkpage):not(script):not(style){display:none!important}
+#tkpage{position:fixed;inset:0;overflow:auto;z-index:15;background:#eaf2fb;color:#101a33;text-align:left}
+#tkpage *{box-sizing:border-box}
+#tkpage .tkhead{background:linear-gradient(135deg,#0a2463,#0d5fd6);color:#fff;text-align:center;padding:24px 16px 56px;}
+#tkpage .tkhead small{display:block;font-weight:700;letter-spacing:.5px;opacity:.85}
+#tkpage .tkhead h1{display:block;font-size:clamp(24px,5vw,38px);margin:6px 0 2px;color:#fff;line-height:1.2}
+#tkpage .tkhead p{margin:0;opacity:.92}
+#tkpage .tkwrap{max-width:1000px;margin:-36px auto 0;padding:0 14px 32px}
+#tkpage .tkbar{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;background:#fff;border-radius:18px;padding:16px 18px;box-shadow:0 10px 30px #0a246322}
+#tkpage .tkbar div{flex:1;min-width:200px}
+#tkpage .tkmeter{height:8px;border-radius:5px;background:#dbe6f5;margin-top:8px;overflow:hidden}
+#tkpage .tkmeter i{display:block;height:100%;background:#1f9d55;transition:width .4s}
+#tkpage .tkwarn{margin:14px 0;padding:11px 14px;border-radius:12px;background:#fff3cd;color:#5c4300;font-weight:700;font-size:14px}
+#tkpage .tkgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr));gap:14px}
+#tkpage article{background:#fff;border-radius:18px;padding:12px;box-shadow:0 8px 24px #0a24631c;display:flex;flex-direction:column;gap:10px}
+#tkpage article img{display:block;width:100%;aspect-ratio:1350/600;border-radius:10px;border:1px solid #dbe6f5;background:#f3f7fd}
+#tkpage article b{font-size:19px;line-height:1.25;overflow-wrap:anywhere;display:block}
+#tkpage article span{font-size:13px;color:#52627f}
+#tkpage article.got img{opacity:.35;filter:grayscale(1)}
+#tkpage article button{margin-top:auto;width:100%}
+#tkpage button{min-height:48px;padding:10px 22px;border:0;border-radius:30px;font:inherit;font-weight:800;background:#0d5fd6;color:#fff;cursor:pointer}
+#tkpage button:disabled{background:#dbe6f5;color:#52627f;cursor:default;opacity:1}
+#tkpage button.done{background:#dcf3e5;color:#146c3a}
+#tkpage .tkmsg{background:#fff;border-radius:18px;padding:24px;text-align:center;box-shadow:0 10px 30px #0a246322}
+#tkpage .tkmsg p{margin:0 0 14px}
+</style>`);
+function tkState(){
+  const x=tkBooking,page=$('#tkpage');if(!x||!page)return;
+  const total=x.seats.length,done=x.seats.filter(n=>hasGot(seatCode(x,n))).length;
+  page.querySelector('[data-count]').textContent=done===total?'All tickets downloaded':`${done} of ${total} downloaded`;
+  page.querySelector('.tkmeter i').style.width=done/total*100+'%';
+  const all=page.querySelector('[data-tkall]');
+  if(all){all.disabled=tkBusy||done===total;all.classList.toggle('done',done===total);all.textContent=done===total?'✓ All downloaded':tkBusy?'Downloading…':done?'Download the rest':'Download all'}
+  page.querySelectorAll('[data-tkdl]').forEach(b=>{const got=hasGot(seatCode(x,+b.dataset.tkdl));
+    b.disabled=tkBusy||got;b.classList.toggle('done',got);b.textContent=got?'✓ Downloaded':'Download ticket';b.closest('article').classList.toggle('got',got)});
+}
+async function tkGet(seats){
+  const x=tkBooking;if(!x||tkBusy)return;
+  tkBusy=true;tkState();
+  try{
+    for(const n of seats){
+      if(hasGot(seatCode(x,n)))continue;
+      await downloadSeat(x,n);markGot(seatCode(x,n));tkState();
+      if(seats.length>1)await new Promise(r=>setTimeout(r,700));
+    }
+  }catch(e){const w=$('#tkpage .tkwarn');if(w)w.textContent='A ticket could not be created. Please tap its download button again.'}
+  tkBusy=false;tkState();
+}
 async function openLink(){
-  const m=location.hash.match(/^#t=([A-Z0-9]+)$/i);if(!m)return;
+  const m=location.hash.match(/^#t=([A-Z0-9]+)$/i);
+  if(!m){$('#tkpage')?.remove();document.body.classList.remove('tkmode');tkBooking=null;return}
   const code=m[1].toUpperCase();
+  $('#intro')?.remove();document.body.classList.add('tkmode');
+  let page=$('#tkpage');if(!page){page=document.createElement('div');page.id='tkpage';document.body.append(page)}
+  page.innerHTML='<div class="tkwrap" style="margin-top:0;padding-top:40px"><div class="tkmsg" role="status">Loading your tickets…</div></div>';
+  tkBooking=null;
   try{if(API_URL){ui.last=code;adopt(await api({}))}else load()}catch(e){}
   const x=db.bookings.find(b=>b.code===code&&b.status==='confirmed');
-  modal(`<div class="card"><h2>${x?esc(eventName(x.event)):'Ticket not found'}</h2><p style="margin-bottom:12px">${x?'Seats: '+x.seats.join(', '):'Check the link and your internet connection, then try again.'}</p>${x&&x.seats.length>1?'<p style="margin-bottom:12px"><b>Each ticket is assigned to one individual. Please make sure every person clearly receives their own ticket.</b></p>':''}<div class="row">${x?`<button class="btn main" data-download="${x.code}">Download ticket</button>`:''}<button class="btn" data-act="close">Close</button></div></div>`);
+  if(!x){page.innerHTML='<div class="tkwrap" style="margin-top:0;padding-top:40px"><div class="tkmsg"><h2>Ticket not found</h2><p>Check the link and your internet connection, then try again.</p><button type="button" data-tkretry>Try again</button></div></div>';return}
+  tkBooking=x;
+  const ev=event(x.event),d=ev.date?new Date(ev.date):null,n=x.seats.length;
+  const when=d?d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})+' · '+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}):'Date to be announced';
+  page.innerHTML=`<div class="tkhead"><small>MCGI Chapel Seat System</small><h1>${esc(ev.name)}</h1><p>${when}</p></div>
+   <div class="tkwrap"><div class="tkbar"><div><b>${n} ticket${n>1?'s':''}</b> · booked by ${esc(x.name)}<br><span data-count></span><div class="tkmeter"><i></i></div></div>${n>1?'<button type="button" data-tkall>Download all</button>':''}</div>
+   <p class="tkwarn">${n>1?'Each ticket is for one person. Give every person their own ticket. ':''}Each ticket can be downloaded once on this device. If your browser asks, choose Allow or Download.</p>
+   <div class="tkgrid">${x.seats.map(no=>`<article><img data-img="${no}" alt="Ticket for seat ${no}"><div><b>${esc(seatName(x,no))}</b><span>Seat ${no} · Area ${SEATS[no].a}, row ${SEATS[no].r}</span></div><button type="button" data-tkdl="${no}"></button></article>`).join('')}</div></div>`;
+  tkState();
+  for(const no of x.seats){ // previews are drawn one at a time so a large booking stays responsive
+    if(tkBooking!==x)return;
+    const c=await drawTicket(designOf(ev),ev,no,SEATS[no].a,seatCode(x,no)),img=page.querySelector(`[data-img="${no}"]`);
+    if(img)img.src=c.toDataURL();
+    await new Promise(r=>setTimeout(r));
+  }
 }
+document.addEventListener('click',e=>{
+  const one=e.target.closest('[data-tkdl]');if(one)return tkGet([+one.dataset.tkdl]);
+  if(e.target.closest('[data-tkall]'))return tkGet(tkBooking.seats);
+  if(e.target.closest('[data-tkretry]'))openLink();
+});
+addEventListener('storage',e=>{if(e.key==='mph-got')tkState()});
 addEventListener('hashchange',openLink);openLink();
 // ---- First-time booking guide: highlights what to tap next, and follows what the visitor does ----
 const TOUR={
- pick:[['#main .days','[data-event]'],'Choose your gathering here, then tap Next.','Piliin dito ang pagtitipon, saka i-tap ang Susunod.'],
- area:[['#main .hallsvg','.area'],'Tap an area to see its seats.','I-tap ang isang area para makita ang mga upuan.'],
- seat:[['#main .scroll'],'Tap each seat you need.','I-tap ang bawat upuang kailangan mo.'],
- next:[['[data-act=continue]'],'Tap Continue.','I-tap ang Continue.'],
- form:[['#form .btn.main'],'Fill in your details, then tap Reserve seats.','Ilagay ang detalye, saka i-tap ang Magpareserba.'],
- get:[['#main [data-download].main','#main [data-download]'],'Tap Download ticket, then give each person their own ticket.','I-tap ang I-download ang tiket, saka ibigay sa bawat tao ang sariling tiket.']};
+ pick:[['#main .days','[data-event]'],['Choose your gathering','Tap the date you will attend, then tap Next.'],['Pumili ng pagtitipon','I-tap ang petsang dadaluhan mo, saka i-tap ang Susunod.']],
+ area:[['#main .hallsvg','.area'],['Pick an area','Tap an area on the map to see its seats.'],['Pumili ng area','I-tap ang isang area sa mapa para makita ang mga upuan.']],
+ seat:[['#main .scroll'],['Choose your seats','Tap each seat you need. A ✓ means it is yours.'],['Piliin ang mga upuan','I-tap ang bawat upuang kailangan mo. Sa iyo ang may ✓.']],
+ next:[['[data-act=continue]'],['Seats selected','Tap Continue. You can still add or remove seats.'],['May napili ka na','I-tap ang Continue. Maaari ka pang magdagdag o magbawas.']],
+ form:[['#form'],['Fill in your details','Complete the form and write a name for every seat, then tap Reserve seats.'],['Ilagay ang detalye','Punan ang form at ang pangalan sa bawat upuan, saka i-tap ang Magpareserba.']],
+ get:[['#main [data-download].main','#main [data-download]'],['Get your ticket','Tap Download ticket, then give each person their own ticket.'],['Kunin ang tiket','I-tap ang I-download ang tiket, saka ibigay sa bawat tao ang sariling tiket.']]};
 let tourOn=false,picked=false,tourStep='';
 try{tourOn=!localStorage.getItem('mph-guide')}catch(e){}
 function tourEnd(){tourOn=false;try{localStorage.setItem('mph-guide','1')}catch(e){}tourDraw()}
-document.head.insertAdjacentHTML('beforeend',`<style>#tour-ring,#tour-arrow,#tour-tip{position:fixed;z-index:9;display:none}
-#tour-ring{border:4px solid #ffc857;border-radius:14px;pointer-events:none;box-shadow:0 0 0 9999px #000a}
-#tour-arrow{pointer-events:none;font-size:42px;line-height:42px;width:42px;text-align:center;color:#ffc857;text-shadow:0 2px 6px #000;animation:tourb .7s ease-in-out infinite alternate}
-#tour-tip{left:12px;right:12px;margin:auto;max-width:340px;background:#fff;color:#101a33;border-radius:14px;padding:12px 14px;font-weight:700;box-shadow:0 8px 30px #0008}
-#tour-tip button{margin:8px 8px 0 0;background:#101a33;color:#fff}
-@keyframes tourb{to{translate:0 8px}}@media(prefers-reduced-motion:reduce){#tour-arrow{animation:none}}</style>`);
-document.body.insertAdjacentHTML('beforeend','<div id="tour-ring"></div><div id="tour-arrow" aria-hidden="true"></div><div id="tour-tip" role="status"></div>');
+// everything here floats above the page, so turning the guide on or off never moves the layout
+document.head.insertAdjacentHTML('beforeend',`<style>#tour-ring,#tour-tip{position:fixed;z-index:9;display:none;box-sizing:border-box}
+#tour-ring{border:3px solid #ffc857;border-radius:18px;pointer-events:none}
+#tour-tip{width:min(320px,calc(100vw - 24px));background:#fff;color:#101a33;border-radius:18px;padding:14px 16px;box-shadow:0 14px 40px #0009;text-align:left}
+#tour-tip::before{content:"";position:absolute;width:14px;height:14px;background:#fff;rotate:45deg;display:none}
+#tour-tip[data-side=right]::before{display:block;left:-7px;top:var(--at)}
+#tour-tip[data-side=left]::before{display:block;right:-7px;top:var(--at)}
+#tour-tip[data-side=below]::before{display:block;top:-7px;left:var(--at)}
+#tour-tip[data-side=above]::before{display:block;bottom:-7px;left:var(--at)}
+#tour-tip small{display:block;color:#0d5fd6;font-weight:700;font-size:12px}
+#tour-tip .dots{display:flex;gap:5px;margin:6px 0 10px}
+#tour-tip .dots i{height:5px;flex:1;border-radius:3px;background:#d5e0ee}
+#tour-tip .dots i.on{background:#0d5fd6}
+#tour-tip b{display:block;font-size:18px;line-height:1.25;margin-bottom:4px}
+#tour-tip p{margin:0;font-size:14px;line-height:1.45}
+#tour-tip div.act{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:12px}
+#tour-tip button{min-height:40px;padding:8px 16px;border-radius:30px;border:0;font:inherit;font-size:14px;font-weight:700;cursor:pointer;background:#eaf1fb;color:#0d3b7a}
+#tour-tip button[data-tour=next]{background:#0d5fd6;color:#fff}
+@media(prefers-reduced-motion:no-preference){#tour-ring{animation:tourglow 1.2s ease-in-out infinite alternate}#tour-tip.in{animation:tourin .3s ease-out}}
+@keyframes tourglow{from{outline:2px solid #ffc857aa;outline-offset:1px}to{outline:7px solid #ffc85722;outline-offset:3px}}
+@keyframes tourin{from{opacity:0;scale:.92}}</style>`);
+document.body.insertAdjacentHTML('beforeend','<div id="tour-ring"></div><div id="tour-tip" role="status"></div>');
+function tourButton(visitor,tl){
+  let b=$('#howto');
+  if(!visitor){b?.remove();return}
+  if(!b){b=document.createElement('button');b.id='howto';b.type='button';const out=$('#nav [data-act=out]');out?out.before(b):$('#nav').append(b)}
+  const text=tl?'Paano magpareserba':'How to book';if(b.textContent!==text)b.textContent=text;
+}
+// pick a side of the target where the message fits without covering it
+function tourPlace(el,tip,fresh){
+  const W=document.documentElement.clientWidth,H=innerHeight,gap=18,m=10;
+  const w=tip.offsetWidth,h=tip.offsetHeight,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+  let r=el.getBoundingClientRect();
+  const room=()=>({right:W-r.right>=w+gap+m,below:H-r.bottom>=h+gap+m,above:r.top>=h+gap+m,left:r.left>=w+gap+m});
+  let fit=room(),side=['right','below','above','left'].find(s=>fit[s]);
+  if(!side&&fresh&&!el.closest('.modal')){ // small screens: scroll so the target starts under the message
+    scrollBy({top:r.top-(h+gap+m),behavior:'instant'});r=el.getBoundingClientRect();fit=room();side=['below','above'].find(s=>fit[s]);
+  }
+  let x,y;
+  if(side==='right'||side==='left'){x=side==='right'?r.right+gap:r.left-gap-w;y=clamp(r.top+Math.min(r.height,H)/2-h/2,m,H-h-m)}
+  else if(side){y=side==='below'?r.bottom+gap:r.top-gap-h;x=clamp(r.left+r.width/2-w/2,m,W-w-m)}
+  else{x=(W-w)/2;y=r.top+r.height/2>H/2?m:H-h-m} // no room at all: dock at the emptier edge
+  tip.dataset.side=side||'';
+  tip.style.left=x+'px';tip.style.top=y+'px';
+  tip.style.setProperty('--at',(side==='right'||side==='left'?clamp(r.top+Math.min(r.height,H)/2-y-7,18,h-32):clamp(r.left+r.width/2-x-7,18,w-32))+'px');
+  return r;
+}
 function tourDraw(){
-  const visitor=ui.user&&ui.user.role==='visitor',tl=lang==='tl';
-  if(visitor&&ui.view==='reserve'&&!$('#howto')){const b=document.createElement('button');b.id='howto';b.className='btn';b.style.marginBottom='12px';b.textContent=tl?'Paano magpareserba':'How to book';$('#main').prepend(b)}
+  const visitor=!!ui.user&&ui.user.role==='visitor',tl=lang==='tl';
+  tourButton(visitor,tl);
   let step='';
   if(tourOn&&visitor&&!$('#intro')&&!$('.modal.top')&&!location.hash.startsWith('#t=')){
     if($('#form'))step='form';
@@ -3918,34 +4076,106 @@ function tourDraw(){
     }
   }
   let el=null;if(step)for(const q of TOUR[step][0]){el=$(q);if(el)break}
-  const ring=$('#tour-ring'),arrow=$('#tour-arrow'),tip=$('#tour-tip');
-  if(step!=='form')$('#tour-inline')?.remove();
-  else if(el){ // on the form the message sits inside it, so it never covers a field
-    if(!$('#tour-inline'))el.closest('.row').insertAdjacentHTML('beforebegin',`<div id="tour-inline" role="status" style="margin:10px 0;padding:10px 12px;border:2px solid #ffc857;border-radius:12px;background:#fff3cd;color:#101a33;font-weight:700">${TOUR.form[tl?2:1]} ▼<br><button type="button" data-tour="skip" style="margin-top:8px;padding:6px 12px;border-radius:9px;border:0;background:#101a33;color:#fff">${tl?'Laktawan':'Skip guide'}</button></div>`);
-    tourStep=step;arrow.style.display=tip.style.display='none';ring.style.display='block';
-    const q=el.getBoundingClientRect();
-    Object.assign(ring.style,{left:q.left-6+'px',top:q.top-6+'px',width:q.width+12+'px',height:q.height+12+'px',boxShadow:'none'});return;
+  const ring=$('#tour-ring'),tip=$('#tour-tip');
+  if(!el){ring.style.display=tip.style.display='none';tourStep='';return}
+  const key=step+lang,fresh=tourStep!==key;
+  if(fresh){
+    tourStep=key;el.scrollIntoView({block:step==='form'?'nearest':'center',behavior:'instant'});
+    const n=Object.keys(TOUR).indexOf(step),all=Object.keys(TOUR).length,[title,text]=TOUR[step][tl?2:1];
+    const how=step!=='seat'?text:ui.dragOn?(tl?'I-tap ang upuan, o i-drag sa magkakatabi para marami ang mapili.':'Tap a seat, or drag across seats to pick several at once.'):(tl?'I-tap ang bawat upuan. Para sabay-sabay, buksan ang Drag select. Patayin ito para makapag-swipe ulit.':'Tap each seat. To pick several at once, turn on Drag select. Turn it off to swipe again.');
+    tip.innerHTML=`<small>${tl?`Hakbang ${n+1} sa ${all}`:`Step ${n+1} of ${all}`}</small><div class="dots">${Object.keys(TOUR).map((k,i)=>`<i class="${i<=n?'on':''}"></i>`).join('')}</div><b>${title}</b><p>${how}</p>
+     <div class="act"><button type="button" data-tour="skip">${tl?'Laktawan':'Skip guide'}</button>${step==='seat'&&!ui.dragOn?`<button type="button" data-tour="drag">${tl?'Buksan ang Drag select':'Turn on Drag select'}</button>`:''}${step==='pick'?`<button type="button" data-tour="next">${tl?'Susunod':'Next'}</button>`:''}</div>`;
+    tip.classList.remove('in');void tip.offsetWidth;tip.classList.add('in');
   }
-  if(!el){ring.style.display=arrow.style.display=tip.style.display='none';tourStep='';return}
-  const fresh=tourStep!==step;
-  if(fresh){tourStep=step;el.scrollIntoView({block:'center'});
-    tip.innerHTML=`${TOUR[step][tl?2:1]}<br>${step==='pick'?`<button class="btn" data-tour="next">${tl?'Susunod':'Next'}</button>`:''}<button class="btn" data-tour="skip">${tl?'Laktawan':'Skip guide'}</button>`}
-  ring.style.display=arrow.style.display=tip.style.display='block';
-  const r=el.getBoundingClientRect(),h=tip.offsetHeight,below=r.top<h+60,big=r.height>innerHeight*.45;
+  ring.style.display=tip.style.display='block';
+  const r=tourPlace(el,tip,fresh);
+  // when the form fills the screen there is no free side, so the message stays out of the way
+  if(step==='form'&&!tip.dataset.side)tip.style.display='none';
   Object.assign(ring.style,{left:r.left-6+'px',top:r.top-6+'px',width:r.width+12+'px',height:r.height+12+'px',boxShadow:step==='form'?'none':'0 0 0 9999px #000a'});
-  arrow.textContent=below&&!big?'▲':'▼';
-  arrow.style.left=r.left+r.width/2-21+'px';
-  arrow.style.top=(big?Math.max(r.top,h+16):below?r.bottom+8:r.top-52)+'px';
-  tip.style.top=Math.max(8,Math.min(innerHeight-h-8,big?8:below?r.bottom+60:r.top-h-60))+'px';
 }
+// a pointer that travels to what should be tapped, and a bouncing arrow over each area that is open
+document.head.insertAdjacentHTML('beforeend',`<style>
+#tour-hand{position:fixed;left:0;top:0;width:40px;height:48px;z-index:10;pointer-events:none;display:none;filter:drop-shadow(0 4px 6px #0009)}
+#tour-hand svg{display:block;width:100%;height:100%;transform-origin:14px 2px}
+#tour-hand i{position:absolute;left:-5px;top:-17px;width:38px;height:38px;border-radius:50%;border:3px solid #ffc857;opacity:0}
+.area-arrow{position:fixed;width:34px;height:38px;z-index:8;pointer-events:none;filter:drop-shadow(0 3px 4px #000a)}
+.area-arrow svg{display:block;width:100%;height:100%}
+@media(prefers-reduced-motion:no-preference){#tour-hand{transition:translate .6s cubic-bezier(.3,.8,.3,1)}#tour-hand svg{animation:handtap 1.6s ease-in-out infinite}#tour-hand i{animation:handring 1.6s ease-out infinite}.area-arrow{animation:arrowbob .65s ease-in-out infinite alternate}}
+@keyframes handtap{45%,75%{scale:1}60%{scale:.82}}
+@keyframes handring{0%,50%{opacity:0;scale:.3}60%{opacity:1}100%{opacity:0;scale:1.4}}
+@keyframes arrowbob{to{translate:0 -9px}}</style>`);
+document.body.insertAdjacentHTML('beforeend','<div id="tour-hand" aria-hidden="true"><i></i><svg viewBox="0 0 34 41"><path d="M9 4.5a3 3 0 0 1 6 0V18l1.5.2v-2.7a2.7 2.7 0 0 1 5.4 0V19l.6.1V17.5a2.6 2.6 0 0 1 5.2 0V21a2.4 2.4 0 0 1 4.3 1.5V28c0 7-4.5 11-11 11h-2c-4 0-6.5-2-9-5.5L3 26a2.8 2.8 0 0 1 4.300-3.500L9 24z" fill="#fff" stroke="#101a33" stroke-width="2" stroke-linejoin="round"/></svg></div><div id="area-arrows" aria-hidden="true"></div>');
+const openAreas=()=>[...document.querySelectorAll('#main .hallsvg .blk:not(.shut)')].filter(g=>!(g.getAttribute('aria-label')||'').includes(t_('Full'))).map(g=>g.querySelector('.an')||g);
+function areaArrows(){
+  const box=$('#area-arrows');
+  const show=ui.user&&ui.user.role==='visitor'&&tourOn&&tourStep.startsWith('area')&&!$('#modal').innerHTML&&!$('.modal.top')&&!$('#intro')&&!$('#tkpage');
+  const spots=show?openAreas():[];
+  while(box.children.length<spots.length)box.insertAdjacentHTML('beforeend','<div class="area-arrow"><svg viewBox="0 0 34 38"><path d="M11 2h12v18h9L17 36 2 20h9z" fill="#ffc857" stroke="#101a33" stroke-width="2.5" stroke-linejoin="round"/></svg></div>');
+  while(box.children.length>spots.length)box.lastChild.remove();
+  spots.forEach((el,i)=>{const r=el.getBoundingClientRect();Object.assign(box.children[i].style,{left:r.left+r.width/2-17+'px',top:r.top-46+'px'})});
+}
+// can the visitor really see and tap this spot?
+function reach(el){
+  const r=el.getBoundingClientRect();if(!r.width)return null;
+  const wide=el.matches('input:not([type=checkbox])'),x=wide?r.right-30:r.left+r.width/2,y=r.top+r.height/2;
+  const hit=document.elementFromPoint(x,y);
+  return hit&&(el===hit||el.contains(hit)||el.closest('.blk')?.contains(hit))?{x,y}:null;
+}
+function handTargets(){
+  const all=q=>[...document.querySelectorAll(q)];
+  switch(tourStep.slice(0,-2)){ // the step name without its language
+    case 'pick':return [$('#main .day.on'),$('[data-tour=next]')].filter(Boolean);
+    case 'area':return openAreas();
+    case 'seat':{const free=all('#main .scroll .seat:not(.locked):not(.taken):not(.blocked)').filter(b=>!/reserved|Priority/.test(b.getAttribute('aria-label'))&&reach(b));return free.length?[free[free.length>>1]]:[]}
+    case 'next':return all('[data-act=continue]');
+    case 'form':return [$('#form input:invalid')||$('#form .btn.main')].filter(Boolean);
+    case 'get':return [$('#main [data-download].main')||$('#main [data-download]')].filter(Boolean);
+    default:return [];
+  }
+}
+// press on one seat, drag across its neighbours, let go, repeat
+let demo=null;
+document.head.insertAdjacentHTML('beforeend','<style>#tour-drag{position:fixed;display:none;z-index:9;pointer-events:none;border:3px dashed #fff;border-radius:8px;background:#ffc85766;box-shadow:0 0 0 2px #101a33}#tour-hand.dragging{transition:none}#tour-hand.dragging svg,#tour-hand.dragging i{animation:none}</style>');
+document.body.insertAdjacentHTML('beforeend','<div id="tour-drag" aria-hidden="true"></div>');
+function dragPair(){
+  const lines=[...document.querySelectorAll('#main .scroll .line')].map(l=>[...l.querySelectorAll('.seat:not(.locked):not(.taken):not(.blocked):not(.sel)')].filter(b=>!/reserved|Priority/.test(b.getAttribute('aria-label'))&&reach(b))).filter(l=>l.length>1);
+  const l=lines[lines.length>>1];if(!l)return null;
+  const i=Math.max(0,(l.length>>1)-2);return [l[i],l[Math.min(l.length-1,i+4)]];
+}
+function dragFrame(){
+  const box=$('#tour-drag'),hand=$('#tour-hand');
+  if(!demo||!demo[0].isConnected||(drag&&drag.el)){demo=null;box.style.display='none';hand.classList.remove('dragging');return}
+  const a=demo[0].getBoundingClientRect(),b=demo[1].getBoundingClientRect();
+  const still=matchMedia('(prefers-reduced-motion:reduce)').matches,t=still?.8:Date.now()%2600/2600;
+  const k=Math.max(0,Math.min(1,(t-.2)/.5)),move=k*k*(3-2*k);
+  const x0=a.left+a.width/2,x1=b.left+b.width/2,x=x0+(x1-x0)*move,y=a.top+a.height/2;
+  hand.style.display='block';hand.style.translate=`${x-14}px ${y-2}px`;
+  Object.assign(box.style,{display:t>.15&&t<.88?'block':'none',left:Math.min(x0,x)-a.width/2-3+'px',top:a.top-3+'px',width:Math.abs(x-x0)+a.width+6+'px',height:a.height+6+'px'});
+  requestAnimationFrame(dragFrame);
+}
+function pointAt(){
+  areaArrows();
+  const hand=$('#tour-hand');
+  const pair=tourOn&&tourStep.startsWith('seat')&&ui.dragOn&&!(drag&&drag.el)?dragPair():null;
+  if(pair){const idle=!demo;demo=pair;hand.classList.add('dragging');if(idle)requestAnimationFrame(dragFrame);return}
+  if(demo){demo=null;$('#tour-drag').style.display='none';hand.classList.remove('dragging')}
+  const list=tourOn&&tourStep?handTargets().map(reach).filter(Boolean):[];
+  if(!list.length){hand.style.display='none';return}
+  const p=list[Math.floor(Date.now()/1600)%list.length];
+  hand.style.display='block';hand.style.translate=`${p.x-14}px ${p.y-2}px`;
+}
+addEventListener('scroll',pointAt,true);
+setInterval(pointAt,200);
 document.addEventListener('click',e=>{
-  if(e.target.closest('#howto')){tourOn=true;picked=false;tourStep='';ui.sel.clear();ui.area=0;render()}
-  const t=e.target.closest('[data-tour]');if(t){if(t.dataset.tour==='skip')tourEnd();else picked=true}
+  if(e.target.closest('#howto')){tourOn=true;picked=false;tourStep='';ui.sel.clear();ui.area=0;ui.view='reserve';render()}
+  const t=e.target.closest('[data-tour]');if(t){if(t.dataset.tour==='skip')tourEnd();else if(t.dataset.tour==='drag'){ui.dragOn=true;tourStep='';render()}else picked=true}
+  if(e.target.closest('[data-act=drag]'))tourStep='';
   if(e.target.closest('.day'))picked=true;
   if(tourOn&&e.target.closest('[data-download]'))tourEnd();
   setTimeout(tourDraw,50);
 });
 addEventListener('scroll',tourDraw,true);
+addEventListener('resize',tourDraw);
 setInterval(tourDraw,300);
 </script>
 </body>
