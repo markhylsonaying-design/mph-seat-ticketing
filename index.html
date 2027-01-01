@@ -3436,7 +3436,9 @@ function ticketCard(x){
    <p class="code">${x.code}</p><p style="margin-top:8px"><b>${esc(x.name)}</b><br></p>${seatSummary(x.seats)}${x.seats.some(s=>x.names&&x.names[s])?`<details><summary>${t_('Names per seat')}</summary><div class="list">${x.seats.filter(s=>x.names&&x.names[s]).map(s=>s+' – '+esc(x.names[s])).join('<br>')}</div></details>`:''}</div><div class="cut"></div><div class="foot">
    <p class="mute" style="margin-bottom:10px">${t_('Status')}: ${x.status}${x.checkedIn?' · checked in':''}. ${t_('Save or download this ticket.')}</p>
    ${x.status==='confirmed'?`<details ${x.seats.length>4?'':'open'}><summary>${t_('Find my seat')}</summary><div class="row list" style="margin:0 0 8px">${x.seats.map(no=>`<button class="btn" data-locate="${no}">${t_('Find seat {no}',{no})}</button>`).join('')}</div></details>`:''}
-   ${x.status==='confirmed'&&x.seats.length>1?`<details open><summary>Seat tickets (one QR each)</summary><div class="row list" style="margin:0 0 8px">${x.seats.map(no=>`<button class="btn" data-download="${seatCode(x,no)}">Seat ${no}</button>`).join('')}<button class="btn" data-download="${x.code}-ALL">Download all ${x.seats.length}</button></div></details>`:''}
+   ${x.status==='confirmed'&&x.seats.length>1?`<details open><summary>Seat tickets (one QR each)</summary><div class="row list" style="margin:0 0 8px">${x.seats.map(no=>`<button class="btn" data-download="${seatCode(x,no)}">Seat ${no}</button>`).join('')}</div></details>`:''}
+   ${x.status==='confirmed'&&x.seats.length>1?`<p style="margin-bottom:10px;padding:9px 12px;border-radius:10px;background:#fff3cd;color:#5c4300;font-weight:700">Each ticket is assigned to one individual. Please make sure every person clearly receives their own ticket.</p>`:''}
+   ${x.status==='confirmed'?`<button class="btn" data-link="${x.code}" style="width:100%;margin-bottom:8px">Copy download link</button>`:''}
    <div class="row" style="margin:0">${x.status==='confirmed'?`<button class="btn main" data-download="${x.code}">${t_('Download ticket')}</button>`:''}
    ${x.status==='confirmed'&&!anyIn(x)?`<button class="btn" data-cancel="${x.code}">${t_('Cancel reservation')}</button>`:''}</div>
    <button class="btn" data-view="reserve" style="width:100%;margin-top:10px">← ${t_('Back to reservation')}</button></div></div>`;
@@ -3487,22 +3489,10 @@ async function downloadSeat(x,s){
   const id=seatCode(x,s),ev=event(x.event);
   (await drawTicket(designOf(ev),ev,s,SEATS[s].a,id)).toBlob(blob=>download(`ticket-${id}.png`,blob));
 }
-function downloadTicket(key){
+async function downloadTicket(key){
   const [code,seat]=key.split('-');
   const x=db.bookings.find(b=>b.code===code);if(!x)return;
-  if(seat==='ALL')return x.seats.forEach((s,i)=>setTimeout(()=>downloadSeat(x,s),i*600));
-  if(seat)return downloadSeat(x,+seat);
-  if(x.seats.length===1)return downloadSeat(x,x.seats[0]);
-  const q=qrOf(x.code),m=q.getModuleCount(),lines=x.seats.map(s=>label(s)+(x.names&&x.names[s]?' – '+x.names[s]:''));
-  const c=document.createElement('canvas');c.width=720;c.height=640+lines.length*34;
-  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#111';g.textAlign='center';
-  const text=(s,y,font)=>{g.font=font;g.fillText(s,360,y,660)};
-  text(eventName(x.event),60,'bold 34px sans-serif');
-  const cell=Math.floor(380/m),off=(720-cell*m)/2;
-  for(let r=0;r<m;r++)for(let k=0;k<m;k++)if(q.isDark(r,k))g.fillRect(off+k*cell,100+r*cell,cell,cell);
-  text(x.code,540,'bold 40px monospace');text(x.name,590,'28px sans-serif');
-  lines.forEach((l,i)=>text(l,630+i*34,'24px sans-serif'));
-  c.toBlob(blob=>download(`ticket-${x.code}.png`,blob));
+  for(const n of seat?[+seat]:x.seats){await downloadSeat(x,n);await new Promise(r=>setTimeout(r,600))}
 }
 function viewList(){
   $('#main').innerHTML=`<div class="row">${eventSelect()}<input id="search" placeholder="Search name, code or seat" value="${esc(ui.search)}"></div>
@@ -3883,6 +3873,80 @@ function staffLive(all){
 }
 setInterval(announce,1500);
 pull();setInterval(pull,10000);
+// ---- Download link: page#t=CODE opens that booking's tickets ----
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-link]');if(!b)return;
+  const url=location.href.split('#')[0]+'#t='+b.dataset.link;
+  try{await navigator.clipboard.writeText(url);b.textContent='Link copied'}
+  catch(err){modal(`<div class="card"><h2>Download link</h2><p style="word-break:break-all;margin-bottom:10px">${esc(url)}</p><button class="btn main" data-act="close">Close</button></div>`)}
+});
+async function openLink(){
+  const m=location.hash.match(/^#t=([A-Z0-9]+)$/i);if(!m)return;
+  const code=m[1].toUpperCase();
+  try{if(API_URL){ui.last=code;adopt(await api({}))}else load()}catch(e){}
+  const x=db.bookings.find(b=>b.code===code&&b.status==='confirmed');
+  modal(`<div class="card"><h2>${x?esc(eventName(x.event)):'Ticket not found'}</h2><p style="margin-bottom:12px">${x?'Seats: '+x.seats.join(', '):'Check the link and your internet connection, then try again.'}</p>${x&&x.seats.length>1?'<p style="margin-bottom:12px"><b>Each ticket is assigned to one individual. Please make sure every person clearly receives their own ticket.</b></p>':''}<div class="row">${x?`<button class="btn main" data-download="${x.code}">Download ticket</button>`:''}<button class="btn" data-act="close">Close</button></div></div>`);
+}
+addEventListener('hashchange',openLink);openLink();
+// ---- First-time booking guide: highlights what to tap next, and follows what the visitor does ----
+const TOUR={
+ pick:[['#main .days','[data-event]'],'Choose your gathering here, then tap Next.','Piliin dito ang pagtitipon, saka i-tap ang Susunod.'],
+ area:[['#main .hallsvg','.area'],'Tap an area to see its seats.','I-tap ang isang area para makita ang mga upuan.'],
+ seat:[['#main .scroll'],'Tap each seat you need.','I-tap ang bawat upuang kailangan mo.'],
+ next:[['[data-act=continue]'],'Tap Continue.','I-tap ang Continue.'],
+ form:[['#form .btn.main'],'Fill in your details, then tap Reserve seats.','Ilagay ang detalye, saka i-tap ang Magpareserba.'],
+ get:[['#main [data-download].main','#main [data-download]'],'Tap Download ticket, then give each person their own ticket.','I-tap ang I-download ang tiket, saka ibigay sa bawat tao ang sariling tiket.']};
+let tourOn=false,picked=false,tourStep='';
+try{tourOn=!localStorage.getItem('mph-guide')}catch(e){}
+function tourEnd(){tourOn=false;try{localStorage.setItem('mph-guide','1')}catch(e){}tourDraw()}
+document.head.insertAdjacentHTML('beforeend',`<style>#tour-ring,#tour-arrow,#tour-tip{position:fixed;z-index:9;display:none}
+#tour-ring{border:4px solid #ffc857;border-radius:14px;pointer-events:none;box-shadow:0 0 0 9999px #000a}
+#tour-arrow{pointer-events:none;font-size:42px;line-height:42px;width:42px;text-align:center;color:#ffc857;text-shadow:0 2px 6px #000;animation:tourb .7s ease-in-out infinite alternate}
+#tour-tip{left:12px;right:12px;margin:auto;max-width:340px;background:#fff;color:#101a33;border-radius:14px;padding:12px 14px;font-weight:700;box-shadow:0 8px 30px #0008}
+#tour-tip button{margin:8px 8px 0 0;background:#101a33;color:#fff}
+@keyframes tourb{to{translate:0 8px}}@media(prefers-reduced-motion:reduce){#tour-arrow{animation:none}}</style>`);
+document.body.insertAdjacentHTML('beforeend','<div id="tour-ring"></div><div id="tour-arrow" aria-hidden="true"></div><div id="tour-tip" role="status"></div>');
+function tourDraw(){
+  const visitor=ui.user&&ui.user.role==='visitor',tl=lang==='tl';
+  if(visitor&&ui.view==='reserve'&&!$('#howto')){const b=document.createElement('button');b.id='howto';b.className='btn';b.style.marginBottom='12px';b.textContent=tl?'Paano magpareserba':'How to book';$('#main').prepend(b)}
+  let step='';
+  if(tourOn&&visitor&&!$('#intro')&&!$('.modal.top')&&!location.hash.startsWith('#t=')){
+    if($('#form'))step='form';
+    else if(!$('#modal').innerHTML){
+      if(ui.view==='ticket')step='get';
+      else if(ui.view==='reserve')step=ui.sel.size?'next':ui.area?'seat':picked?'area':'pick';
+    }
+  }
+  let el=null;if(step)for(const q of TOUR[step][0]){el=$(q);if(el)break}
+  const ring=$('#tour-ring'),arrow=$('#tour-arrow'),tip=$('#tour-tip');
+  if(step!=='form')$('#tour-inline')?.remove();
+  else if(el){ // on the form the message sits inside it, so it never covers a field
+    if(!$('#tour-inline'))el.closest('.row').insertAdjacentHTML('beforebegin',`<div id="tour-inline" role="status" style="margin:10px 0;padding:10px 12px;border:2px solid #ffc857;border-radius:12px;background:#fff3cd;color:#101a33;font-weight:700">${TOUR.form[tl?2:1]} ▼<br><button type="button" data-tour="skip" style="margin-top:8px;padding:6px 12px;border-radius:9px;border:0;background:#101a33;color:#fff">${tl?'Laktawan':'Skip guide'}</button></div>`);
+    tourStep=step;arrow.style.display=tip.style.display='none';ring.style.display='block';
+    const q=el.getBoundingClientRect();
+    Object.assign(ring.style,{left:q.left-6+'px',top:q.top-6+'px',width:q.width+12+'px',height:q.height+12+'px',boxShadow:'none'});return;
+  }
+  if(!el){ring.style.display=arrow.style.display=tip.style.display='none';tourStep='';return}
+  const fresh=tourStep!==step;
+  if(fresh){tourStep=step;el.scrollIntoView({block:'center'});
+    tip.innerHTML=`${TOUR[step][tl?2:1]}<br>${step==='pick'?`<button class="btn" data-tour="next">${tl?'Susunod':'Next'}</button>`:''}<button class="btn" data-tour="skip">${tl?'Laktawan':'Skip guide'}</button>`}
+  ring.style.display=arrow.style.display=tip.style.display='block';
+  const r=el.getBoundingClientRect(),h=tip.offsetHeight,below=r.top<h+60,big=r.height>innerHeight*.45;
+  Object.assign(ring.style,{left:r.left-6+'px',top:r.top-6+'px',width:r.width+12+'px',height:r.height+12+'px',boxShadow:step==='form'?'none':'0 0 0 9999px #000a'});
+  arrow.textContent=below&&!big?'▲':'▼';
+  arrow.style.left=r.left+r.width/2-21+'px';
+  arrow.style.top=(big?Math.max(r.top,h+16):below?r.bottom+8:r.top-52)+'px';
+  tip.style.top=Math.max(8,Math.min(innerHeight-h-8,big?8:below?r.bottom+60:r.top-h-60))+'px';
+}
+document.addEventListener('click',e=>{
+  if(e.target.closest('#howto')){tourOn=true;picked=false;tourStep='';ui.sel.clear();ui.area=0;render()}
+  const t=e.target.closest('[data-tour]');if(t){if(t.dataset.tour==='skip')tourEnd();else picked=true}
+  if(e.target.closest('.day'))picked=true;
+  if(tourOn&&e.target.closest('[data-download]'))tourEnd();
+  setTimeout(tourDraw,50);
+});
+addEventListener('scroll',tourDraw,true);
+setInterval(tourDraw,300);
 </script>
 </body>
 </html>
