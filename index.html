@@ -3513,7 +3513,32 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .who input.filled{border-color:#1f9d55;background:#f0fbf4}
 .who .count{margin:8px 0 0;font-weight:700}
 @media(prefers-reduced-motion:no-preference){.who{animation:whoflash 1s ease-in-out .3s 3}}
-@keyframes whoflash{50%{box-shadow:0 0 0 7px #f5a80066}}</style>`);
+@keyframes whoflash{50%{box-shadow:0 0 0 7px #f5a80066}}/* Scanner view with corner guides */
+.finder{position:relative;width:100%;max-width:320px;aspect-ratio:1;margin:10px auto;border-radius:16px;overflow:hidden;background:#000}
+.finder video{position:absolute;inset:0;width:100%!important;height:100%!important;max-height:none!important;object-fit:cover;margin:0!important}
+.finder i{position:absolute;width:42px;height:42px;border:0 solid #ffc857;pointer-events:none}
+.finder i:nth-of-type(1){top:14px;left:14px;border-width:5px 0 0 5px;border-top-left-radius:12px}
+.finder i:nth-of-type(2){top:14px;right:14px;border-width:5px 5px 0 0;border-top-right-radius:12px}
+.finder i:nth-of-type(3){bottom:14px;left:14px;border-width:0 0 5px 5px;border-bottom-left-radius:12px}
+.finder i:nth-of-type(4){bottom:14px;right:14px;border-width:0 5px 5px 0;border-bottom-right-radius:12px}
+/* Door check-in: controls left, records right */
+.door{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+.door>.card{max-width:none;width:100%;margin:0;min-width:0}
+.door label input[data-photo]{display:none!important}
+.door #log h3{margin-top:0}
+.door #log .table{overflow:auto}
+@media(min-width:900px){
+ .door{grid-template-columns:360px minmax(0,1fr)}
+ .door #door input{flex:1;min-width:0}
+ body:has(#main .door){padding-bottom:0}
+ .door{grid-template-rows:minmax(0,1fr);align-items:stretch}
+ .door>.card:first-child{align-self:start;max-height:100%;overflow:auto}
+ .door #log{display:flex;flex-direction:column;min-height:0}
+ .door #log .table{flex:0 1 auto;min-height:0;overscroll-behavior:contain}
+ .door #log th{position:sticky;top:0;background:#fff;z-index:1}
+ .door #log td .mute{display:inline-block}
+}
+</style>`);
 async function confirmBooking(f){
   const blank=blankNames(f);if(blank.length){blank[0].focus();return}
   load();
@@ -3674,6 +3699,15 @@ function viewTicket(){
    ${x?ticketCard(x):ui.last?`<p class="mute" style="text-align:center">${t_('No ticket with that code.')}</p>`:''}</div></div>`;
 }
 
+// ---- QR scanner devices (they type like a keyboard, then press Enter) ----
+// typing anywhere on Check-in goes into the ticket box, even after Admit or a redraw
+document.addEventListener('keydown',e=>{
+  if(ui.view!=='checkin'||e.ctrlKey||e.metaKey||e.altKey||e.key.length!==1||e.key===' ')return;
+  const q=$('#door input'),a=document.activeElement;
+  if(!q||a===q||$('#modal').innerHTML||(a&&a.matches('input:not([type=file]),textarea')))return;
+  q.value='';q.focus();
+});
+
 // ---- Door check-in ----
 // one row per admitted ticket, newest first
 function checkinLog(){
@@ -3681,13 +3715,28 @@ function checkinLog(){
   return `<h3>Check-in records (${rows.length})</h3><div class="table"><table><tr><th>Name</th><th>Contact number</th><th>Seat</th><th>Checked in (date and time)</th><th>Code</th></tr>
   ${rows.map(({x,no,at})=>`<tr><td>${esc(seatName(x,no))}${seatName(x,no)!==x.name?'<br><span class="mute">Booked by '+esc(x.name)+'</span>':''}</td><td>${esc(x.mobile||'–')}</td><td style="white-space:nowrap">${no}<br><span class="mute">Area ${SEATS[no].a}, row ${SEATS[no].r}</span></td><td style="min-width:11em">${esc(at)}</td><td>${x.code}</td></tr>`).join('')||'<tr><td colspan="5">No one has checked in yet.</td></tr>'}</table></div>`;
 }
-function showLog(){const el=$('#log');if(el)el.innerHTML=checkinLog()}
+// redraw without losing the reader's place; a new check-in goes back to the top
+var logKey='';
+function keepScroll(draw){
+  const y=$('#log .table')?.scrollTop||0,old=logKey;draw();fitDoor();logKey=checkinLog().slice(0,700);
+  const t=$('#log .table');if(t&&old===logKey)t.scrollTop=y;
+}
+function showLog(){const el=$('#log');if(el)keepScroll(()=>el.innerHTML=checkinLog())}
+// both panels fill the screen exactly; only their insides scroll
+function fitDoor(){
+  const d=$('.door');if(!d)return;
+  let top=0;for(let e=d;e;e=e.offsetParent)top+=e.offsetTop;
+  d.style.height=innerWidth>=900?Math.max(360,innerHeight-top-14)+'px':'';
+}
+addEventListener('resize',fitDoor);
 function viewCheckin(){
   stopScan();
-  $('#main').innerHTML=`<div class="card"><h2>Door check-in</h2><div class="row">${eventSelect()}</div>
+  keepScroll(()=>$('#main').innerHTML=`<div class="door"><div class="card"><h2>Door check-in</h2><div class="row">${eventSelect()}</div>
    <form class="row" id="door"><input name="q" placeholder="Ticket code or seat number" required autocomplete="off"><button class="btn main">Check</button></form>
    <div class="row"><button class="btn" data-act="scan">Scan with camera</button><label class="btn">Scan from photo<input type="file" accept="image/*" capture="environment" data-photo hidden></label></div>
-   <div id="cam"></div><div id="res"></div><div id="log">${checkinLog()}</div></div>`;
+   <div id="cam"></div><div id="res"></div></div>
+   <div class="card" id="log">${checkinLog()}</div></div>`);
+  requestAnimationFrame(fitDoor);
 }
 // booking confirmation plus where each booked seat is, for the door
 function spots(x){
@@ -3753,8 +3802,8 @@ async function startScan(){
     const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
     if(run!==scanning||!$('#cam')){s.getTracks().forEach(t=>t.stop());return}
     stream=s;
-    $('#cam').innerHTML='<video playsinline muted></video><button class="btn" data-act="stop" style="margin-bottom:10px">Stop camera</button>';
-    const v=$('#cam video');v.srcObject=s;await v.play();$('#res').innerHTML='';
+    $('#cam').innerHTML='<div class="finder"><video playsinline muted></video><i></i><i></i><i></i><i></i></div><button class="btn" data-act="stop" style="margin-bottom:10px">Stop camera</button>';
+    const v=$('#cam video');v.srcObject=s;await v.play();$('#res').innerHTML='';$('#cam').scrollIntoView({block:'nearest'});
     const tick=()=>{if(run!==scanning)return;
       const code=v.videoWidth&&readQR(v,v.videoWidth,v.videoHeight);
       if(code&&(code!==prev||Date.now()-at>6000)){prev=code;at=Date.now();check(code);beep()}setTimeout(tick,code?800:200)};
@@ -3995,7 +4044,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;
   if(f.id==='waitform'){const name=f.elements.name.value.trim();if(!name)return dialog(t_('Please enter a name.'));
     load();(db.wait[ui.event]=db.wait[ui.event]||[]).push({name,mobile:f.elements.mobile.value.replace(/\D/g,''),count:+f.elements.count.value});save({wait:{event:ui.event,entry:db.wait[ui.event].at(-1)}});closeModal();dialog(t_('You are on the waitlist.'))}
   if(f.id==='lookup'){load();ui.last=f.elements.code.value.trim().toUpperCase();render();pull()}
-  if(f.id==='door')check(f.elements.q.value)});
+  if(f.id==='door'){const q=f.elements.q;check(q.value);q.value='';q.focus({preventScroll:true})}});
 addEventListener('storage',()=>{if(API_URL)return pull();load();if(!$('#modal').innerHTML&&!drag&&ui.view!=='checkin')render()});
 if(API_URL)$('.note').textContent='Prototype for testing. Use made-up details.';
 render();pull();
@@ -4063,6 +4112,7 @@ function showLive(){
 }
 // staff see the list inside the page: under the totals on Admin, below the controls elsewhere
 function staffLive(all){
+  if(ui.view==='checkin'){$('#stafflive')?.remove();return} // not shown at the door
   let el=$('#stafflive');
   if(!el){
     el=document.createElement('section');el.id='stafflive';
