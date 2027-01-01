@@ -487,8 +487,35 @@ main.split>.banner.notice{grid-column:1/-1;margin:0;min-width:0}
 #stafflive .table{max-height:420px;overflow:auto;margin:0}
 #stafflive table{font-size:15px}#stafflive td{padding:11px 8px;vertical-align:top}#stafflive td:first-child{white-space:nowrap}
 #stafflive i{display:inline-block;width:10px;height:10px;border-radius:50%;background:#35d07f;margin-right:8px}
+/* result messages: white text on the red and green boxes */
+.result,.result.ok,.result.bad,.ok,.bad{color:#fff!important;text-shadow:none}
+.result.ok{background:#176c33}.result.bad{background:#9b2c2c}.result.used{background:#b00000}
+.result a{color:#fff}
+#privacy{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:14px;background:#04163fd9}
+#privacy .pbox{display:flex;flex-direction:column;gap:12px;width:100%;max-width:560px;max-height:calc(100dvh - 28px);background:#fff;color:#2c3e55;border-radius:22px;padding:20px;box-shadow:0 24px 70px #0008}
+#privacy .phead{display:flex;justify-content:space-between;align-items:center;gap:10px}#privacy h2{font-size:21px;margin:0}
+#privacy .privacy{flex:1;min-height:90px;overflow-y:auto;background:#eef3f8;border:1px solid #c5d9ea;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.55}
+.privacy p{margin:0 0 8px}
+#privacy .agree{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;margin:0;cursor:pointer}
+#privacy #agree{flex:none;width:22px;height:22px;min-height:0;margin:2px 0 0}
+#privacy .btn.main{min-height:48px;flex:none}#privacy .btn:disabled{opacity:.45;cursor:not-allowed}
+/* the drawing starts once the opening animation is gone, so it can be seen */
+body:has(#intro,#privacy) .side *{animation-play-state:paused!important}
+@media(prefers-reduced-motion:no-preference){
+ #privacy.in{animation:pfade .35s ease-out both}
+ #privacy.in .pbox{animation:pin .6s cubic-bezier(.34,1.45,.64,1) .08s both}
+ #privacy.in .pbox>*{animation:pup .4s ease-out both}
+ #privacy.in .pbox>:nth-child(2){animation-delay:.22s}#privacy.in .pbox>:nth-child(3){animation-delay:.32s}#privacy.in .pbox>:nth-child(4){animation-delay:.42s}
+ #privacy.out{animation:pgone .3s ease-in .15s forwards;pointer-events:none}
+ #privacy.out .pbox{animation:pout .42s cubic-bezier(.5,-.3,.8,.6) forwards}
+}
+@keyframes pfade{from{opacity:0}to{opacity:1}}
+@keyframes pgone{to{opacity:0}}
+@keyframes pin{from{opacity:0;transform:translateY(70px) scale(.85)}to{opacity:1;transform:none}}
+@keyframes pup{from{opacity:0;translate:0 14px}}
+@keyframes pout{to{opacity:0;transform:translateY(-50px) scale(.88)}}
 </style>
-<script>(function(){var o=document.getElementById('intro'),r=o.querySelector('.ir');for(var k=0;k<40;k++){var e=document.createElement('i');e.style.animationDelay=(4+Math.floor(k/10)*.14+Math.abs(k%10-4.5)*.04)+'s';if(k===14)e.className='me',e.style.animationDelay='4.2s,5.3s';r.appendChild(e)}o.onclick=function(){o.remove()};setTimeout(function(){o.remove()},6700)})()</script>
+<script>(function(){var o=document.getElementById('intro'),r=o.querySelector('.ir');for(var k=0;k<40;k++){var e=document.createElement('i');e.style.animationDelay=(4+Math.floor(k/10)*.14+Math.abs(k%10-4.5)*.04)+'s';if(k===14)e.className='me',e.style.animationDelay='4.2s,5.3s';r.appendChild(e)}o.onclick=function(){o.style.transition='opacity .35s';o.style.opacity=0;setTimeout(function(){o.remove()},360)};setTimeout(function(){o.remove()},6700)})()</script>
 <div class="note">Prototype for testing. Reservations are saved only in this browser and nothing is sent. Use made-up details.</div>
 <header><h1>MCGI Chapel Seat System</h1><nav id="nav" class="row" style="margin:0"></nav></header>
 <div id="live"></div>
@@ -3034,7 +3061,59 @@ function smooth(change){
   h.classList.add('vt');
   document.startViewTransition(change).finished.finally(()=>{$('#main').classList.remove('enter');h.classList.remove('vt')});
 }
+// visitors read and accept the privacy notice before they can type anything
+const PRIVACY={
+ en:{title:'Data Privacy Notice',agree:'I have read this notice and agree to the processing of my information, including any that may show my religious affiliation. If I enter other people’s details, I have their permission, or I am the parent or guardian of any child listed.',
+  body:['The MCGI Chapel Seat System collects your personal information to manage seat reservations, in line with the Data Privacy Act of 2012 (Republic Act No. 10173).',
+  '<b>What we collect:</b> name, email address, mobile number, names of companions (if given), seat numbers, booking status and check-in time.',
+  '<b>Why:</b> to reserve seats, issue and send tickets, check you in, contact you about your booking and arrange seating.',
+  '<b>Who can see it:</b> authorized admin and help desk staff. Our online database provider stores it, and our email provider processes it to send tickets. While you use the site, a shortened name and booking status show who is active. Anyone you send your ticket link to can open the ticket. We do not sell your information.',
+  '<b>How long:</b> only as long as needed for gathering arrangements and records. Some details are also saved on your device.',
+  '<b>Your rights:</b> you may ask to be informed about, access, correct, delete or block your information, object to its use, or get a copy. You may withdraw consent and file a complaint with the National Privacy Commission.',
+  '<b>Contact:</b> <a href="mailto:dpo@mcgi.org">dpo@mcgi.org</a>']},
+ tl:{title:'Paunawa sa Pagkapribado ng Datos',agree:'Nabasa ko ang paunawang ito at pumapayag ako sa pagproseso ng aking impormasyon, kasama ang maaaring magpakita ng aking kinaaanibang relihiyon. Kung maglalagay ako ng detalye ng iba, may pahintulot nila ako, o ako ang magulang o tagapag-alaga ng batang nakalista.',
+  body:['Kinokolekta ng MCGI Chapel Seat System ang iyong personal na impormasyon para sa pagpapareserba ng upuan, ayon sa Data Privacy Act of 2012 (Republic Act No. 10173).',
+  '<b>Ano ang kinokolekta:</b> pangalan, email address, mobile number, pangalan ng mga kasama (kung ibinigay), numero ng upuan, katayuan ng booking at oras ng check-in.',
+  '<b>Bakit:</b> para magreserba ng upuan, gumawa at magpadala ng tiket, mag-check-in, makipag-ugnayan tungkol sa booking at ayusin ang upuan.',
+  '<b>Sino ang makakakita:</b> mga awtorisadong admin at help desk. Iniimbak ito ng aming online database provider, at pinoproseso ng aming email provider para maipadala ang tiket. Habang gamit mo ang site, pinaikling pangalan at katayuan ng booking ang nagpapakita kung sino ang aktibo. Mabubuksan ng sinumang padadalhan mo ng ticket link ang tiket. Hindi namin ibinebenta ang impormasyon mo.',
+  '<b>Gaano katagal:</b> hangga’t kailangan lamang para sa pagtitipon at talaan. May ilang detalye ring naiiwan sa iyong device.',
+  '<b>Mga karapatan mo:</b> maaari kang humiling na malaman, makita, itama, burahin o harangan ang impormasyon mo, tumutol sa paggamit nito, o kumuha ng kopya. Maaari mong bawiin ang pahintulot at magreklamo sa National Privacy Commission.',
+  '<b>Makipag-ugnayan:</b> <a href="mailto:dpo@mcgi.org">dpo@mcgi.org</a>']}};
+// a pop-up over registration that only "I agree" can dismiss: no close button, Escape or outside tap
+function privacyGate(show=lang==='tl'?'tl':'en'){
+  const was=$('#privacy');was?.remove();
+  const behind=[...document.body.children].filter(x=>x.matches('header,main,.note,#live,#bar'));
+  if(ui.user||ui.agreed){behind.forEach(x=>x.inert=false);return}
+  const t=PRIVACY[show],tl=show==='tl';
+  document.body.insertAdjacentHTML('beforeend',`<div id="privacy" class="${was?'':'in'}" role="dialog" aria-modal="true" aria-labelledby="ptitle"><div class="pbox">
+    <div class="phead"><h2 id="ptitle">${t.title}</h2><button type="button" class="btn" id="plang">${tl?'English':'Tagalog'}</button></div>
+    <div class="privacy" tabindex="0">${t.body.map(x=>`<p>${x}</p>`).join('')}</div>
+    <label class="agree"><input type="checkbox" id="agree"><span>${t.agree}</span></label>
+    <button type="button" class="btn main" id="pok" disabled>${tl?'Sumasang-ayon ako':'I agree'}</button></div></div>`);
+  behind.forEach(x=>x.inert=true);
+  const box=$('#agree'),ok=$('#pok');
+  box.onchange=()=>ok.disabled=!box.checked;
+  $('#plang').onclick=()=>privacyGate(tl?'en':'tl');
+  ok.onclick=()=>{if(!box.checked||ui.agreed)return;ui.agreed=true;ok.disabled=true;
+    $('#privacy').classList.add('out');
+    setTimeout(()=>privacyGate(),matchMedia('(prefers-reduced-motion:reduce)').matches?0:450)};
+  $('#privacy .privacy').focus();
+}
+// hold the pop-up until the opening animation and the chapel drawing have finished
+let privacyReady=false,privacyTimer=0;
+function privacyWait(){
+  if(privacyReady||ui.user||ui.agreed)return privacyGate();
+  document.querySelectorAll('body>header,body>main').forEach(x=>x.inert=true);
+  if(privacyTimer)return;
+  const ready=()=>{privacyReady=true;privacyGate()};
+  const check=()=>{
+    if($('#intro'))return privacyTimer=setTimeout(check,50);
+    ready();
+  };
+  privacyTimer=1;check();
+}
 function render(){
+  if(ui.user&&$('#privacy'))privacyGate();
   if(!db.events.some(e=>e.id===ui.event)) ui.event=db.events[0].id;
   document.documentElement.lang=LANGS[lang]?lang:'en';document.documentElement.dir=lang==='ar'?'rtl':'ltr';
   // keep the two-column layout while redrawing the map: widening it first would lose the scroll position
@@ -3042,7 +3121,7 @@ function render(){
   sideArt();
   $('#nav').innerHTML=[['reserve',t_('Reserve')],['ticket',t_('My ticket')],['list','Reservations'],['checkin',t_('Check-in')],['admin','Admin']]
     .filter(([v])=>ui.user&&ROLES[ui.user.role].includes(v)).map(([v,x])=>`<button class="${ui.view===v?'on':''}${v==='admin'&&ui.admin?' armed':''}" data-view="${v}">${x}${v==='admin'&&ui.admin?'<small>mode on</small>':''}</button>`).join('')+`<select data-lang aria-label="Change language" style="font:inherit;padding:6px;border-radius:8px;background:#fff;color:#101a33">${Object.entries(LANGS).map(([k,v])=>`<option value="${k}"${k===lang?' selected':''}>${v}</option>`).join('')}</select>`+(ui.user?`<button data-act="out" title="${esc(ui.user.email)}"><span>${t_('Sign out')}</span><small>${ui.user.role==='visitor'?esc(ui.user.name):ui.user.role==='admin'?'Admin':'Help desk'}</small></button>`:'');
-  if(!ui.user){viewWelcome();$('#main').insertAdjacentHTML('beforeend',CHAPEL);$('#bar').innerHTML='';lastScreen='';return}
+  if(!ui.user){viewWelcome();$('#main').insertAdjacentHTML('beforeend',CHAPEL);privacyWait();$('#bar').innerHTML='';lastScreen='';return}
   if(!ROLES[ui.user.role].includes(ui.view))ui.view='reserve';
   $('#main').dataset.view=ui.view;
   // visitors stay out of closed gatherings (except to locate a seat they already booked)
@@ -3590,7 +3669,7 @@ function viewList(){
   filterRows();
 }
 function viewTicket(){
-  const codes=myCodes(),list=db.bookings.filter(x=>codes.includes(x.code)).reverse();
+  const codes=myCodes(),list=db.bookings.filter(x=>codes.includes(x.code)&&!(x.status==='cancelled'&&hidden().has('b:'+x.code))).reverse();
   if(!ui.last&&list.length)ui.last=(list.find(x=>x.status==='confirmed')||list[0]).code;
   const x=db.bookings.find(x=>x.code===ui.last);
   const rows=list.map(y=>`<button class="btn mine ${y.code===ui.last?'on':''}" data-give="${y.code}"><b>${esc(eventName(y.event))}</b><span class="mute">${y.seats.length>4?y.seats.length+' '+t_('seats'):y.seats.join(', ')} · ${y.status}</span></button>`).join('');
@@ -3657,7 +3736,7 @@ async function startScan(){
       if(code&&(code!==prev||Date.now()-at>6000)){prev=code;at=Date.now();check(code);beep()}setTimeout(tick,code?800:200)};
     let prev='',at=0;
     tick();
-  }catch(e){if(run===scanning&&$('#res'))$('#res').innerHTML='<div class="result bad">Camera not available here. Use “Scan from photo” instead.</div>'}
+  }catch(e){if(run===scanning&&$('#res'))$('#res').innerHTML='<div class="result bad">Camera not available here. Use “Scan from photo” or enter the ticket code instead.</div>'}
 }
 function stopScan(){scanning++;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}const c=$('#cam');if(c)c.innerHTML=''}
 function scanPhoto(file){
@@ -3680,6 +3759,18 @@ const hidden=()=>{try{return new Set(JSON.parse(localStorage.getItem('mph-hidden
 const hide=k=>{try{localStorage.setItem('mph-hidden',JSON.stringify([...hidden().add(k)]))}catch(e){}};
 const waitKey=w=>'w:'+ui.event+':'+JSON.stringify(w);
 const xBtn=(attr,label)=>`<button class="btn x" ${attr} aria-label="${label}" title="${label}">✕</button>`;
+// cancelled bookings leave the lists 10 seconds after this device sees them (the record itself is kept)
+const cancelledAt={};
+setInterval(()=>{
+  const gone=hidden();let changed=false;
+  db.bookings.forEach(b=>{
+    if(b.status!=='cancelled'){delete cancelledAt[b.code];return}
+    if(gone.has('b:'+b.code))return;
+    cancelledAt[b.code]=cancelledAt[b.code]||Date.now();
+    if(Date.now()-cancelledAt[b.code]>=10000){hide('b:'+b.code);if(ui.last===b.code)ui.last=null;changed=true}
+  });
+  if(changed)redraw();
+},1000);
 function viewAdmin(){
   if(!ui.authed) return viewLogin();
   const gone=hidden(),list=db.bookings.filter(b=>b.event===ui.event&&(b.status==='confirmed'||!gone.has('b:'+b.code))),wait=(db.wait[ui.event]||[]).map((w,i)=>[w,i]).filter(([w])=>!gone.has(waitKey(w)));
