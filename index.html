@@ -470,6 +470,11 @@ body:has(.tk){padding-bottom:0}
 .banner.notice{justify-content:center;text-align:center;overflow-wrap:anywhere}
 main.split>.banner.notice{grid-column:1/-1;margin:0;min-width:0}
 .day:disabled,.day:disabled:hover{opacity:.4;filter:grayscale(1);cursor:not-allowed;transform:none;box-shadow:none}
+/* computers: the Admin page holds still: fixed columns, nothing fades or slides in */
+@media(min-width:700px){
+ table.res{table-layout:fixed;min-width:900px}table.res td{overflow-wrap:anywhere}
+ main[data-view=admin],main[data-view=admin] *{animation:none!important;transition:none!important;transform:none!important}
+}
 </style>
 <script>(function(){var o=document.getElementById('intro'),r=o.querySelector('.ir');for(var k=0;k<40;k++){var e=document.createElement('i');e.style.animationDelay=(4+Math.floor(k/10)*.14+Math.abs(k%10-4.5)*.04)+'s';if(k===14)e.className='me',e.style.animationDelay='4.2s,5.3s';r.appendChild(e)}o.onclick=function(){o.remove()};setTimeout(function(){o.remove()},6700)})()</script>
 <div class="note">Prototype for testing. Reservations are saved only in this browser and nothing is sent. Use made-up details.</div>
@@ -2910,7 +2915,7 @@ function redraw(){const a=document.activeElement;if(!$('#modal').innerHTML&&!$('
 async function pull(){
   if(!API_URL||!ui.user||busy)return;
   const g=gen;
-  try{const d=await api({});if(g===gen&&!busy){adopt(d);redraw()}}catch(e){}
+  try{const d=await api({});if(g===gen&&!busy){const was=JSON.stringify([db.bookings,db.blocked,db.events,db.wait]);adopt(d);if(was!==JSON.stringify([db.bookings,db.blocked,db.events,db.wait]))redraw()}}catch(e){}
 }
 function save(extra={}){
   keep();if(!API_URL)return Promise.resolve(true);
@@ -3021,6 +3026,7 @@ function render(){
     .filter(([v])=>ui.user&&ROLES[ui.user.role].includes(v)).map(([v,x])=>`<button class="${ui.view===v?'on':''}${v==='admin'&&ui.admin?' armed':''}" data-view="${v}">${x}${v==='admin'&&ui.admin?'<small>mode on</small>':''}</button>`).join('')+`<button data-act="lang" aria-label="Change language">${lang==='en'?'Tagalog':'English'}</button>`+(ui.user?`<button data-act="out" title="${esc(ui.user.email)}"><span>${t_('Sign out')}</span><small>${ui.user.role==='visitor'?esc(ui.user.name):ui.user.role==='admin'?'Admin':'Help desk'}</small></button>`:'');
   if(!ui.user){viewWelcome();$('#main').insertAdjacentHTML('beforeend',CHAPEL);$('#bar').innerHTML='';lastScreen='';return}
   if(!ROLES[ui.user.role].includes(ui.view))ui.view='reserve';
+  $('#main').dataset.view=ui.view;
   // visitors stay out of closed gatherings (except to locate a seat they already booked)
   if(ui.view==='reserve'&&!ui.found&&shutFor(event())){const next=db.events.find(e=>isOpen(e));ui.sel.clear();ui.area=0;if(next)ui.event=next.id}
   const t=takenSet(),b=blockedSet(),open=event().open;
@@ -3544,12 +3550,12 @@ function viewAdmin(){
   $('#main').innerHTML=`<div class="row">${eventSelect()}<button class="btn ${ui.admin?'on':''}" data-act="admin">Admin mode: ${ui.admin?'on':'off'}</button>
    <button class="btn" data-act="csv">Export CSV</button><button class="btn" data-act="noshow">Release no-shows</button><button class="btn" data-act="logout">Log out</button></div>
    <p class="mute" style="margin-bottom:12px">Admin mode lets you drag-select seats, reserve them under a name, and lock seats. The password only hides this screen on this prototype: the live website will need a server login.</p>
-   <div class="stats">${[['Reserved',all.length,'#ff4fa8'],['Checked in',inside.length,'#35d07f'],['Arrived %',all.length?Math.round(inside.length/all.length*100):0,'#4fd1ff'],['Locked',blocked.size,'#e08a8a'],['Free of '+n,n-all.length-blocked.size,'#5b9bf5']].map(([k,v,c],i)=>`<div style="--c:${c};--i:${i}"><b>${v}</b><span>${k}</span></div>`).join('')}</div>
+   <div class="stats"><div style="--c:#35d07f;--i:0"><b id="booking">–</b><span>Booking now</span></div>${[['Reserved',all.length,'#ff4fa8'],['Checked in',inside.length,'#35d07f'],['Arrived %',all.length?Math.round(inside.length/all.length*100):0,'#4fd1ff'],['Locked',blocked.size,'#e08a8a'],['Free of '+n,n-all.length-blocked.size,'#5b9bf5']].map(([k,v,c],i)=>`<div style="--c:${c};--i:${i}"><b>${v}</b><span>${k}</span></div>`).join('')}</div>
    <h3>Areas</h3><div class="table"><table><tr><th>Area</th><th>Filled</th><th>Reserved</th><th>Checked in</th><th>Not yet in</th><th>Free</th></tr>
    ${AREAS.map(A=>{const size=A.last-A.first+1,has=no=>SEATS[no].a===A.a,r=all.filter(has).length,i=inside.filter(has).length,bl=[...blocked].filter(has).length;
      return `<tr><td>Area ${A.a}</td><td><span class="meter"><i style="width:${r/size*100}%"></i></span></td><td>${r}</td><td>${i}</td><td>${r-i}</td><td>${size-r-bl}</td></tr>`}).join('')}</table></div>
    <h3>Reservations</h3><input id="search" placeholder="Search name, code or seat" value="${esc(ui.search)}" style="margin-bottom:8px">
-   <div class="table"><table><tr><th>Code</th><th>Name</th><th>Seats</th><th>Status</th><th></th></tr>
+   <div class="table"><table class="res"><colgroup><col style="width:11%"><col style="width:20%"><col><col style="width:11%"><col style="width:340px"></colgroup><tr><th>Code</th><th>Name</th><th>Seats</th><th>Status</th><th></th></tr>
    ${list.map(x=>`<tr data-find="${esc([x.code,x.name,...Object.values(x.names||{}),...x.seats].join(' ').toLowerCase())}"><td>${x.code}</td><td>${esc(x.name)}<br><span class="mute">${esc(x.mobile)}</span></td><td>${x.seats.join(', ')}</td><td>${x.checkedIn?'checked in':x.status}</td>
    <td>${x.status==='confirmed'?`<button class="btn" data-info="${x.code}">View</button> <button class="btn" data-cancel="${x.code}">Cancel</button> <button class="btn" data-move="${x.code}">Change seats</button>`:xBtn(`data-hide="${x.code}"`,'Remove from list')}</td></tr>`).join('')||'<tr><td colspan="5">No reservations yet.</td></tr>'}</table></div>
    <h3>Waitlist</h3><div class="table"><table><tr><th>Name</th><th>Mobile</th><th>Seats</th><th></th></tr>
@@ -3558,7 +3564,7 @@ function viewAdmin(){
    ${db.events.map(e=>`<tr><td><input data-ev="${esc(e.id)}" data-key="name" value="${esc(e.name)}" maxlength="80" aria-label="Gathering name"></td><td><input type="datetime-local" data-ev="${esc(e.id)}" data-key="date" value="${esc(e.date)}" aria-label="Date and time"></td>
    <td><button class="btn ${e.open?'on':''}" data-open="${esc(e.id)}">${e.open?'Open':'Closed'}</button></td><td><button class="btn" data-delev="${esc(e.id)}">Delete</button></td>${['opens','closes'].map(k=>`<td><input type="datetime-local" data-ev="${esc(e.id)}" data-key="${k}" value="${esc(e[k]||'')}" aria-label="Booking ${k}"></td>`).join('')}<td><input data-ev="${esc(e.id)}" data-key="notice" value="${esc(e.notice||'')}" maxlength="140" style="min-width:220px" aria-label="Announcement"></td><td><button class="btn" data-copyev="${esc(e.id)}">Copy</button></td></tr>`).join('')}</table></div>
    <button class="btn" data-act="addev">Add gathering</button>`;
-  filterRows();
+  filterRows();setTimeout(showLive);
 }
 const isOpen=(e=event())=>e.open&&(!e.opens||Date.now()>=+new Date(e.opens))&&(!e.closes||Date.now()<+new Date(e.closes));
 // staff move a booking to other seats; the ticket code stays the same
@@ -3670,7 +3676,7 @@ document.addEventListener('click',async e=>{
   if(swallow){swallow=false;return}
   const g=e.target.closest('[data-hall]');if(g){const a=+g.dataset.hall,L=Math.floor((a-1)/3),tk=takenSet(),bl=blockedSet();if(!levelOpen(L,wanted(),tk,bl))return dialog(closedMsg(L,tk,bl));openArea(a);return}
   const el=e.target.closest('button');if(!el||el.disabled)return;const d=el.dataset;
-  if(d.view){smooth(()=>{ui.view=d.view;closeModal();render()});return}
+  if(d.view){const go=()=>{ui.view=d.view;closeModal();render()};if(!isPhone()&&[ui.view,d.view].includes('admin'))go();else smooth(go);return}
   if(d.give){ui.last=d.give;ui.view='ticket';render();scrollTo(0,0);return}
   if(d.who){ui.who=d.who;render();return}
   if(d.act==='out'){signOut();return}
@@ -3785,6 +3791,7 @@ function announce(){
 function showLive(){
   const box=$('#live'),u=ui.user;if(!box)return;
   const all=room?Object.entries(room.presenceState()).map(([id,m])=>({id,...m.at(-1)})):[];
+  const now=$('#booking');if(now)now.textContent=roomUp?all.length:'–'; // only visitors are counted
   let h='';
   if(u&&u.role==='visitor'){const k=all.filter(x=>x.id!==myId&&x.event===ui.event).length;if(k)h=`<p class="mute">${t_('Others booking now: {k}',{k})}</p>`}
   else if(u){
