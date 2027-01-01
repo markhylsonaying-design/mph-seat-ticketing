@@ -3699,7 +3699,7 @@ function viewAdmin(){
    ${wait.map(([w,i])=>`<tr><td>${esc(w.name)}</td><td>${esc(w.mobile)}</td><td>${w.count}</td><td>${xBtn(`data-unwait="${i}"`,'Remove from waitlist')}</td></tr>`).join('')||'<tr><td colspan="4">No one waiting.</td></tr>'}</table></div>
    <h3>Gatherings</h3><div class="table"><table><tr><th>Name</th><th>Date and time</th><th>Ticket design</th><th>Reservations</th><th></th><th>Booking opens</th><th>Booking closes</th><th>Announcement</th><th></th></tr>
    ${db.events.map(e=>`<tr><td><input data-ev="${esc(e.id)}" data-key="name" value="${esc(e.name)}" maxlength="80" aria-label="Gathering name"></td><td><input type="datetime-local" data-ev="${esc(e.id)}" data-key="date" value="${esc(e.date)}" aria-label="Date and time"></td>
-   <td><select data-ev="${esc(e.id)}" data-key="design" aria-label="Ticket design">${Object.entries(DESIGNS).map(([k,v])=>`<option value="${k}" ${designOf(e)===k?'selected':''}>Design ${v}</option>`).join('')}</select> <button class="btn" data-preview="${esc(e.id)}">Preview</button></td>
+   <td><select data-ev="${esc(e.id)}" data-key="design" aria-label="Ticket design" ${ui.unlock===e.id?'':'disabled'}>${Object.entries(DESIGNS).map(([k,v])=>`<option value="${k}" ${designOf(e)===k?'selected':''}>Design ${v}</option>`).join('')}</select> ${ui.unlock===e.id?'<small>Unlocked: choose a design</small>':`<button class="btn" data-unlock="${esc(e.id)}" title="Design is locked. Change it with your password" aria-label="Unlock ticket design">🔒</button>`} <button class="btn" data-preview="${esc(e.id)}" title="Preview ticket" aria-label="Preview ticket"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></td>
    <td><button class="btn ${e.open?'on':''}" data-open="${esc(e.id)}">${e.open?'Open':'Closed'}</button></td><td><button class="btn" data-delev="${esc(e.id)}">Delete</button></td>${['opens','closes'].map(k=>`<td><input type="datetime-local" data-ev="${esc(e.id)}" data-key="${k}" value="${esc(e[k]||'')}" aria-label="Booking ${k}"></td>`).join('')}<td><input data-ev="${esc(e.id)}" data-key="notice" value="${esc(e.notice||'')}" maxlength="140" style="min-width:220px" aria-label="Announcement"></td><td><button class="btn" data-copyev="${esc(e.id)}">Copy</button></td></tr>`).join('')}</table></div>
    <button class="btn" data-act="addev">Add gathering</button>`;
   filterRows();setTimeout(showLive);
@@ -3871,7 +3871,7 @@ document.addEventListener('change',e=>{const el=e.target;
   if(el.matches('[data-event]')){ui.event=el.value;ui.sel.clear();render()}
   else if(el.id==='count'){ui.count=Math.max(1,Math.floor(+el.value)||1);render()}
   else if(el.matches('[data-photo]')){if(el.files[0]){stopScan();scanPhoto(el.files[0])}el.value=''}
-  else if(el.dataset.ev){load();const v=db.events.find(x=>x.id===el.dataset.ev),val=el.value.trim();if(v&&(val||el.dataset.key!=='name')){v[el.dataset.key]=val;save()}
+  else if(el.dataset.ev){if(el.dataset.key==='design'){if(ui.unlock!==el.dataset.ev){render();return}ui.unlock=null;setTimeout(render)}load();const v=db.events.find(x=>x.id===el.dataset.ev),val=el.value.trim();if(v&&(val||el.dataset.key!=='name')){v[el.dataset.key]=val;save()}
     const o=$(`[data-event] option[value="${el.dataset.ev}"]`);if(o)o.textContent=eventName(el.dataset.ev)+(v.open?'':' (closed)')}
 });
 document.addEventListener('input',e=>{if(e.target.id==='search'){ui.search=e.target.value;filterRows()}});
@@ -3984,6 +3984,21 @@ function netState(){const b=document.getElementById('offline');b.hidden=navigato
   b.textContent=t_('⚠️ No internet. Do not reserve or admit anyone until the connection is back.')}
 document.addEventListener('change',()=>setTimeout(netState));
 addEventListener('online',netState);addEventListener('offline',netState);netState();
+// ---- Ticket design lock: the password is asked for every change ----
+async function unlockDesign(){
+  const box=$('#dpw'),id=box.dataset.id,err=$('#dpwerr'),pw=box.value;let ok=false;
+  err.textContent='Checking…';
+  try{ok=!!pw&&(await api({role:ui.user.role,pw,changes:[]})).staff===ui.user.role}catch(e){}
+  if(!ok){err.textContent='Wrong password, or the database could not be reached.';box.value='';box.focus();return}
+  ui.unlock=id;closeModal();render();
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-unlock]');
+  if(b){modal(`<div class="card"><h2>Change ticket design</h2><p style="margin-bottom:10px">${esc(eventName(b.dataset.unlock))}</p><label>Password<input type="password" id="dpw" data-id="${esc(b.dataset.unlock)}" autocomplete="current-password"></label><p id="dpwerr" role="alert" style="margin:8px 0"></p><div class="row" style="margin:0"><button type="button" class="btn main" data-dpwok>Unlock</button><button type="button" class="btn" data-act="close">Cancel</button></div></div>`);$('#dpw').focus();return}
+  if(e.target.closest('[data-dpwok]'))unlockDesign();
+  if(e.target.closest('[data-view],[data-act=out]'))ui.unlock=null;
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='dpw'){e.preventDefault();unlockDesign()}});
 // ---- Download link: page#t=CODE opens that booking's tickets ----
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-link]');if(!b)return;
